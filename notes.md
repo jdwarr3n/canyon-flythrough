@@ -117,8 +117,9 @@ details can change live.
   triangle list in half the space.
 - **The risk is build time, not drawing.** Making 6 million vertices in GDScript could
   take from several seconds to most of a minute. Not yet measured.
-- **Fallback:** every second sample. One number in the script, a quarter of the
-  triangles, and still the resolution of the plotly page.
+- **Fallback: Region 1 and Region 2.** Each is 500 × 500 samples, 15 km square and about
+  half a million triangles, and the students know both from Project 12. If the full
+  canyon is too slow to build live, the flythrough runs over the regions instead.
 
 ### The camera
 
@@ -147,8 +148,9 @@ details can change live.
 4. One prompt at a time: the sun and its shadows, colour by elevation, the moving sun,
    the flood.
 
-- **A dry run of step 3 before Thursday** would give the real build time, and so whether
-  to start at full or half resolution. Offered, not yet done.
+- **No dry run.** Joe chose to do the whole build live, including the full canyon: the
+  students will probably learn more if it flops. The build time is found out in class,
+  and the two regions are the fallback.
 
 ## Stretch goals
 
@@ -221,8 +223,8 @@ flythrough is a desktop Godot project only.
   play with it.
 - **To run it they need** Godot 4.7 and this repository. The binary height files go in
   the repository (the full canyon is 12 MB), so nobody has to run the Python script.
-- **Their laptops are weaker than this one.** The every-second-sample setting should be
-  easy to find, and the README should mention it.
+- **Their laptops are weaker than this one.** The choice of which file to load, the full
+  canyon or a region, should be easy to find, and the README should mention it.
 - **Created 2026-12-01, public:** <https://github.com/jdwarr3n/canyon-flythrough>. It
   holds these notes and the `dem/` files; the Godot project is added in class.
 - **These notes are in the repository on purpose.** They are the roughly 30 minutes of
@@ -231,5 +233,4 @@ flythrough is a desktop Godot project only.
 ## Open
 
 - A README, written after the build: how to open the project, the controls, the
-  resolution setting.
-- Whether to do the dry run of the full-canyon build before Thursday.
+  choice of the full canyon or a region.
