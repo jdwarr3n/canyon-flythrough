@@ -2,7 +2,9 @@
 
 Prep notes for a live demo in the last COMP 665 class meeting (Thursday, 2026-12-03).
 Written 2026-12-01 from a planning conversation in the canvas-tools workspace, and
-extended the same evening in this folder.
+extended the same evening in this folder. The section "What was built in class" was
+added on 2026-12-03, after the demo; the sections before it are the plan as it stood
+going in.
 
 ## The idea
 
@@ -152,6 +154,101 @@ details can change live.
   students will probably learn more if it flops. The build time is found out in class,
   and the two regions are the fallback.
 
+## What was built in class
+
+Built live on 2026-12-03 in about an hour, one prompt at a time. Everything here was
+run on the laptop; what was only checked in a screenshot is marked.
+
+### The result
+
+- **The full canyon works at full resolution.** 3000 × 2000 samples, 11,990,002
+  triangles, in 96 tiles. No fallback to the regions was needed.
+- **Build time, measured:** heights loaded in 0.3 s, the river found by 0.9 s, the plane
+  flying by 0.9 s, all tiles built after about 7 s. One tile is built per frame, nearest
+  the plane first, so you fly while the canyon grows.
+- **One region builds in a quarter of a second** (498,002 triangles in about 250 ms).
+
+### What was built, in order
+
+1. **The height files.** `tools/convert_dem.py` writes each TIFF as a `.bin` file: the
+   width and height as two 4-byte numbers, then the heights as 2-byte numbers.
+2. **Region 1 as one mesh,** plain tan, with a fixed camera.
+3. **The flying camera** (`plane.gd`). W/S pitch, A/D roll, Q/E rudder, Up/Down arrows
+   throttle, Space to level off, R to restart, Esc to quit. Banking turns the plane.
+   There is no gravity and no collision with the ground.
+4. **A HUD:** speed, altitude above sea level and compass heading in a panel at the
+   bottom. It scales with the window.
+5. **A minimap** in the lower right: the elevation picture in blue to red, north up,
+   with a green arrow for the plane.
+6. **The full canyon in tiles.**
+7. **Rock colours from a shader** (`terrain.gdshader`): layers by height, with wavy
+   edges, darker on cliffs, dusty on flat ground, and forest on high flat ground.
+8. **The river** (`add_river` in `main.gd`, `water.gdshader`): found from the data, then
+   drawn as a flat ribbon of water in a channel. The plane now starts over it.
+
+### Decisions made live
+
+- **Speed.** The first start speed was 900 m/s, about Mach 2.6, so a region could be
+  crossed in 17 seconds. Joe flew off the map too quickly. It now starts at 300 m/s, a
+  little faster than an airliner, with a top speed of 3,000 m/s. A real tour plane flies
+  at very roughly 70 m/s (from memory, not looked up), which would take over three
+  minutes to cross a region.
+- **Throttle on the arrow keys,** changed from Shift and Ctrl. Joe thought the arrows
+  felt reversed; a test with simulated key presses showed Up speeds up and Down slows
+  down. The likely cause was that the first speed readout was small and hard to read.
+- **True scale.** `EXAGGERATION` stayed at 1.0 all hour. The 2.6 of the plotly page is
+  one constant away and was not tried.
+- **Rock layers were chosen over the course colormap** for the terrain, to look more
+  realistic. The colormap is on the minimap. The layer heights in the shader are
+  Claude's rough guesses, not looked-up geology.
+
+### How the river is found
+
+The notes above call computing the river's course "a project of its own". It took
+three tries.
+
+- **What works:** start at the lowest sample on the edge of the map, where the river
+  leaves. Let imaginary water rise from there, always spreading next to the lowest
+  ground it touches. It creeps up the river bed before anything else. The first time it
+  reaches a far edge of the map, that is where the river comes in. Each sample remembers
+  which neighbour the water came from, so walking back gives the course.
+- **What it found:** a course 4,450 samples long, from 714 m near the south-east corner
+  down to 489 m at the west edge. The search touched 62,370 of the 6 million samples.
+- **What failed:** two versions that spread upstream one ring of neighbours at a time,
+  keeping only samples within 2 m of the lowest in the ring. One stopped at a dip in
+  the data and the other followed a side canyon and died there.
+- **The water level** at each step is the river's height in the data, never rising as
+  it flows downstream.
+- **The water was first painted on the terrain** by the shader. It looked like a texture
+  on the canyon walls, so it was replaced by a real surface: a ribbon about 210 m wide,
+  level from bank to bank.
+- **The bed is dug.** Within about 80 m of the middle of the river the ground is cut to
+  6 m below the water, so the terrain along the river is no longer exactly the data.
+  An earlier version lowered the ground by a fixed 8 m and left the western river
+  buried, because a dip in the data pulls the water level down from there on.
+- **Limits:** only the main river has water, and the search runs only on the full
+  canyon. The view along the whole river was checked from above in two places, not
+  end to end.
+
+### Planned but not done
+
+- **Checking for a mirrored terrain.** Nobody compared the 3D view with the Project 12
+  plot. The minimap, the heading and the river's course all agree with each other.
+- **The sun with shadows, the sun slider, and the flood.** The light is one fixed sun
+  with no shadows.
+- **Haze,** which was the next suggestion for realism.
+- **Every stretch goal below except the minimap and the instruments (which lack
+  height above the ground).** Rock layers were
+  done; the key to switch looks was not.
+
+### For the next time
+
+- **Checking from the command line:** `godot --path . -- --shot` runs the project, saves
+  a screenshot to Godot's user folder once the terrain is built, and quits. Claude used
+  it to look at each change before Joe flew it.
+- **A stray `.to_int16_array()`** was the only script error of the hour: Godot's byte
+  arrays have no such function, and the loader uses `decode_u16` in its place.
+
 ## Stretch goals
 
 Each is one prompt or a few. None is needed for the demo to work. Roughly cheapest
@@ -226,11 +323,15 @@ flythrough is a desktop Godot project only.
 - **Their laptops are weaker than this one.** The choice of which file to load, the full
   canyon or a region, should be easy to find, and the README should mention it.
 - **Created 2026-12-01, public:** <https://github.com/jdwarr3n/canyon-flythrough>. It
-  holds these notes and the `dem/` files; the Godot project is added in class.
+  holds these notes, the `dem/` files and the Godot project.
+- **Pushed during class** (commit `c3c8d49`): the full canyon in tiles with the flying
+  camera, the HUD and the minimap, so the students could pull it and work on their own
+  copies. The rock colours, the river and the README came after that push.
 - **These notes are in the repository on purpose.** They are the roughly 30 minutes of
   prep Joe did with Claude before the class, and the students can read them.
 
 ## Open
 
-- A README, written after the build: how to open the project, the controls, the
-  choice of the full canyon or a region.
+- The README is written (how to open the project, the controls, the choice of the
+  full canyon or a region) but was not in the version pushed during class.
+- The work after the in-class push is not yet on GitHub.
