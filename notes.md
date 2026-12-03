@@ -241,6 +241,14 @@ three tries.
   height above the ground).** Rock layers were
   done; the key to switch looks was not.
 
+### What the students did
+
+- **The students pulled the version pushed during class** and worked on their own copies
+  while the demo went on.
+- **One student built a more realistic HUD with a terrain avoidance alarm** that went
+  "WHOOP WHOOP ... PULL UP!". This is the "ground awareness" stretch goal below, taken
+  further. It is the student's own work and is not in this repository.
+
 ### For the next time
 
 - **Checking from the command line:** `godot --path . -- --shot` runs the project, saves
