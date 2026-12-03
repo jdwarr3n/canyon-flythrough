@@ -326,12 +326,13 @@ flythrough is a desktop Godot project only.
   holds these notes, the `dem/` files and the Godot project.
 - **Pushed during class** (commit `c3c8d49`): the full canyon in tiles with the flying
   camera, the HUD and the minimap, so the students could pull it and work on their own
-  copies. The rock colours, the river and the README came after that push.
+  copies. The rock colours, the river and the README came after that push and were
+  pushed after class (commit `bb952c1`).
 - **These notes are in the repository on purpose.** They are the roughly 30 minutes of
   prep Joe did with Claude before the class, and the students can read them.
 
 ## Open
 
-- The README is written (how to open the project, the controls, the choice of the
-  full canyon or a region) but was not in the version pushed during class.
-- The work after the in-class push is not yet on GitHub.
+- Nothing from the plan is waiting to be pushed. The README, the rock colours and the
+  river went up after class on 2026-12-03 (commit `bb952c1`).
+- The items under "Planned but not done" are still open.
