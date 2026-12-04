@@ -2,9 +2,8 @@
 
 Prep notes for a live demo in the last COMP 665 class meeting (Thursday, 2026-12-03).
 Written 2026-12-01 from a planning conversation in the canvas-tools workspace, and
-extended the same evening in this folder. The section "What was built in class" was
-added on 2026-12-03, after the demo; the sections before it are the plan as it stood
-going in.
+extended the same evening in this folder. The section "How it was built" was added on
+2026-12-03, after the demo; the sections before it are the plan as it stood going in.
 
 ## The idea
 
@@ -154,92 +153,154 @@ details can change live.
   students will probably learn more if it flops. The build time is found out in class,
   and the two regions are the fallback.
 
-## What was built in class
+## How it was built
 
-Built live on 2026-12-03 in about an hour, one prompt at a time. Everything here was
-run on the laptop; what was only checked in a screenshot is marked.
+Built in four phases. Phase 0 was the prep on 2026-12-01. Phases 1 and 2 were built
+live in class on 2026-12-03, in about an hour, one prompt at a time. Phase 3 was built
+after class the same day. Everything here was run on the laptop; what was only checked
+in a screenshot is marked.
 
-### The result
+### Phase 0: collect the data
 
-- **The full canyon works at full resolution.** 3000 × 2000 samples, 11,990,002
+- **The elevation data** is the processed Grand Canyon file from Week 5, plus the two
+  Project 12 regions and the ridge, copied into `dem/`. The sections "The data" and
+  "Scale and position" above have the details.
+- **Godot cannot read a 16-bit TIFF,** so `tools/convert_dem.py` writes each one as a
+  `.bin` file: the width and height as two 4-byte numbers, then the heights as 2-byte
+  numbers. The `.bin` files are in the repository, so nobody needs Python to run it.
+
+### Phase 1: the terrain and the flight controls
+
+- **Region 1 first,** as one mesh with a fixed camera: 498,002 triangles in about 250 ms.
+- **Then the full canyon** at full resolution: 3000 × 2000 samples, 11,990,002
   triangles, in 96 tiles. No fallback to the regions was needed.
-- **Build time, measured:** heights loaded in 0.3 s, the river found by 0.9 s, the plane
-  flying by 0.9 s, all tiles built after about 7 s. One tile is built per frame, nearest
-  the plane first, so you fly while the canyon grows.
-- **One region builds in a quarter of a second** (498,002 triangles in about 250 ms).
+- **Build time, measured:** heights loaded in 0.3 s, the plane flying by about 0.3 s,
+  all tiles built after about 6 to 7 s. One tile is built per frame, nearest the plane
+  first, so you fly while the canyon grows.
+- **The flying camera** (`scripts/plane.gd`): W/S pitch, A/D roll, Up/Down throttle, Space to
+  level off, R to restart. Banking turns the plane. There is no gravity and no collision
+  with the ground.
+- **On screen:** a panel at the bottom with speed, altitude and compass heading; a
+  minimap in the lower right, the elevation picture in blue to red with a green arrow
+  for the plane; and a panel of controls in the top left. Everything scales with the
+  window.
 
-### What was built, in order
+Decisions made along the way:
 
-1. **The height files.** `tools/convert_dem.py` writes each TIFF as a `.bin` file: the
-   width and height as two 4-byte numbers, then the heights as 2-byte numbers.
-2. **Region 1 as one mesh,** plain tan, with a fixed camera.
-3. **The flying camera** (`plane.gd`). W/S pitch, A/D roll, Q/E rudder, Up/Down arrows
-   throttle, Space to level off, R to restart, Esc to quit. Banking turns the plane.
-   There is no gravity and no collision with the ground.
-4. **A HUD:** speed, altitude above sea level and compass heading in a panel at the
-   bottom. It scales with the window.
-5. **A minimap** in the lower right: the elevation picture in blue to red, north up,
-   with a green arrow for the plane.
-6. **The full canyon in tiles.**
-7. **Rock colours from a shader** (`terrain.gdshader`): layers by height, with wavy
-   edges, darker on cliffs, dusty on flat ground, and forest on high flat ground.
-8. **The river** (`add_river` in `main.gd`, `water.gdshader`): found from the data, then
-   drawn as a flat ribbon of water in a channel. The plane now starts over it.
-
-### Decisions made live
-
-- **Speed.** The first start speed was 900 m/s, about Mach 2.6, so a region could be
-  crossed in 17 seconds. Joe flew off the map too quickly. It now starts at 300 m/s, a
-  little faster than an airliner, with a top speed of 3,000 m/s. A real tour plane flies
-  at very roughly 70 m/s (from memory, not looked up), which would take over three
-  minutes to cross a region.
+- **Speed.** The first start speed was 900 m/s, about Mach 2.6, and Joe flew off the map
+  too quickly. It now starts at 300 m/s, a little faster than an airliner. A real tour
+  plane flies at very roughly 70 m/s (from memory, not looked up).
 - **Throttle on the arrow keys,** changed from Shift and Ctrl. Joe thought the arrows
-  felt reversed; a test with simulated key presses showed Up speeds up and Down slows
-  down. The likely cause was that the first speed readout was small and hard to read.
-- **True scale.** `EXAGGERATION` stayed at 1.0 all hour. The 2.6 of the plotly page is
-  one constant away and was not tried.
+  felt reversed; a test with simulated key presses showed they were not. The first
+  speed readout was small and hard to read.
+- **No rudder.** Q/E steered the nose left and right at first; Joe never used them, so
+  they were removed and the keys went to the water.
+- **True scale.** `EXAGGERATION` stayed at 1.0. The 2.6 of the plotly page is one
+  constant away and was not tried.
+
+### Phase 2: the terrain shader
+
+- **The rock is coloured on the graphics card,** in `shaders/terrain.gdshader`, for every pixel,
+  from two things: how high the point is and how steep the ground is there. Nothing is
+  stored in the mesh, so the look can change without rebuilding the 12 million
+  triangles.
+- **Rock layers by height,** from dark rock at the river through red cliffs and rust
+  ledges to cream sandstone and grey-tan rim rock. The layer heights are Claude's rough
+  guesses, not looked-up geology.
+- **Wavy layer edges:** noise nudges the height up and down by about 50 m before the
+  layer is chosen, so the bands do not look ruled.
+- **Steepness:** cliffs show the bare layer colour, a little darker; flat ground is
+  dusty, and high flat ground has patches of forest.
 - **Rock layers were chosen over the course colormap** for the terrain, to look more
-  realistic. The colormap is on the minimap. The layer heights in the shader are
-  Claude's rough guesses, not looked-up geology.
+  realistic. The colormap is on the minimap.
 
-### How the river is found
+### Phase 3: rain and water flow
 
-The notes above call computing the river's course "a project of its own". It took
-three tries.
+The canyon starts under 10 m of rain. Press Q and the water flows downhill, fills the
+side canyons, floods the main canyon into a long lake, and drains off the edges of the
+map. Q starts and stops it, E resets it, and the Left and Right arrows set the speed,
+from 1 to 1,200 steps a second. A clock in the top right shows simulated hours.
 
-- **What works:** start at the lowest sample on the edge of the map, where the river
-  leaves. Let imaginary water rise from there, always spreading next to the lowest
-  ground it touches. It creeps up the river bed before anything else. The first time it
-  reaches a far edge of the map, that is where the river comes in. Each sample remembers
-  which neighbour the water came from, so walking back gives the course.
-- **What it found:** a course 4,450 samples long, from 714 m near the south-east corner
-  down to 489 m at the west edge. The search touched 62,370 of the 6 million samples.
-- **What failed:** two versions that spread upstream one ring of neighbours at a time,
-  keeping only samples within 2 m of the lowest in the ring. One stopped at a dip in
-  the data and the other followed a side canyon and died there.
-- **The water level** at each step is the river's height in the data, never rising as
-  it flows downstream.
-- **The water was first painted on the terrain** by the shader. It looked like a texture
-  on the canyon walls, so it was replaced by a real surface: a ribbon about 210 m wide,
-  level from bank to bank.
-- **The bed is dug.** Within about 80 m of the middle of the river the ground is cut to
-  6 m below the water, so the terrain along the river is no longer exactly the data.
-  An earlier version lowered the ground by a fixed 8 m and left the western river
-  buried, because a dip in the data pulls the water level down from there on.
-- **Limits:** only the main river has water, and the search runs only on the full
-  canyon. The view along the whole river was checked from above in two places, not
-  end to end.
+**The water is a second height map.** Every sample has a depth of water as well as a
+ground height. The water's surface is the ground plus the water, and it is drawn as a
+second, see-through copy of the terrain mesh, raised by the depth.
+
+**How the water moves: virtual pipes.** Picture a pipe from every sample to each of its
+four neighbours (west, east, north and south). Each pipe remembers how fast water is
+flowing through it. Every step, half a second of simulated time:
+
+1. **The pipes speed up or slow down.** Where the water surface is higher here than at
+   a neighbour, gravity pushes the flow in that pipe faster. A little is lost to
+   friction each step, so waves die down. A sample never sends out more water than it
+   has: if the four pipes would, they are all scaled down together.
+2. **The depths change.** Each sample's depth goes up by what flows in from its
+   neighbours' pipes and down by what flows out of its own.
+
+Because the flow carries over from one step to the next, the water has momentum. It
+builds up speed down a slope, overshoots, and sloshes, the way real water does. Water
+that reaches the edge of the map runs off it, and a little evaporates everywhere each
+step, so thin films and shallow puddles dry up.
+
+**It runs on the graphics card.** The two steps above are a compute shader, `shaders/rain.glsl`,
+with one thread for each of the 6 million samples. Each thread writes only its own
+sample, so the threads never get in each other's way and no water is lost or made up.
+The water never leaves the graphics card: the shader that draws it reads the same
+memory the simulation writes.
+
+**How it behaves, measured:**
+
+- **Fast:** 50,000 steps, about 7 simulated hours, ran in 15 seconds.
+- **Water is conserved:** the total only falls, as water runs off the edges and
+  evaporates. No depth goes negative and none becomes NaN.
+- **The canyon floods.** 10 m of rain over 5,400 km² is about 54 km³ of water. It pours
+  off the plateaus in the first half hour and fills the inner canyon into a lake up to
+  about 480 m deep at about 1.4 hours.
+- **It drains slowly.** Once flooded, most of the lake moves at under 1 m/s, and it
+  halves only about every 30 simulated hours. In the first surge the water runs at
+  1 to 5 m/s. The friction is crude: it takes the same share of the flow at any depth,
+  where real deep water flows faster than shallow water.
+- **Evaporation** is 2 m an hour, far faster than the real few millimetres a day. It
+  clears most plateau puddles within 4 simulated hours; the deepest, around 40 m, last
+  much longer.
+
+**Drawing the water:**
+
+- **Water under 1 m is not drawn.** A square of four samples gets a water surface only
+  if at least one corner has 1 m or more.
+- **At the shore the water stays flat.** A dry corner of a shoreline square is put at
+  its wet neighbours' water level, not on the ground. The sheet runs into the bank, the
+  terrain hides the part inside it, and the shoreline is where the water meets the
+  ground. The first version put dry corners on the ground, which drew blue spikes up
+  the cliffs.
+- **The slope of the water surface** comes from the water heights of the neighbours,
+  for the lighting.
+
+**How it got here.** Two water models came before the virtual pipes:
+
+- **In class, a river found from the data.** Imaginary water rose from the lowest point
+  on the map's edge, always spreading to the lowest ground it touched, until it reached
+  a far edge; walking back gave the river's course, 4,450 samples long. It was drawn as
+  a flat ribbon in a dug channel. It was removed when the rain came, since the rain
+  finds the river by itself.
+- **A first rain model without momentum.** Each sample passed a share of its water to
+  its lower neighbours, in proportion to the drop. The water seeped rather than flowed:
+  after 50,000 steps 86% of it was still on the map, against 56% with the virtual pipes.
+
+The constants to experiment with are at the top of the rain section in `scripts/main.gd`:
+`RAIN_METRES`, `TIME_STEP`, `FRICTION`, `EVAPORATION_METRES_PER_HOUR` and
+`SURFACE_METRES`.
 
 ### Planned but not done
 
 - **Checking for a mirrored terrain.** Nobody compared the 3D view with the Project 12
-  plot. The minimap, the heading and the river's course all agree with each other.
-- **The sun with shadows, the sun slider, and the flood.** The light is one fixed sun
-  with no shadows.
+  plot. The minimap, the heading and the way the water drains all agree with each other.
+- **The sun with shadows and the sun slider.** The light is one fixed sun with no
+  shadows.
+- **The flood with a slider.** The rain in phase 3 floods the canyon instead.
 - **Haze,** which was the next suggestion for realism.
-- **Every stretch goal below except the minimap and the instruments (which lack
-  height above the ground).** Rock layers were
-  done; the key to switch looks was not.
+- **Most stretch goals below.** Done: the minimap, the instruments (without height
+  above the ground) and the rock layers. Not done: the rest, including the key to switch
+  looks.
 
 ### What the students did
 
@@ -256,6 +317,9 @@ three tries.
   it to look at each change before Joe flew it.
 - **A stray `.to_int16_array()`** was the only script error of the hour: Godot's byte
   arrays have no such function, and the loader uses `decode_u16` in its place.
+- **A compute shader file must be imported before it runs.** `shaders/rain.glsl` is a resource
+  Godot imports; the editor does it on opening the project, and
+  `godot --headless --import --path .` does it from the command line.
 
 ## Stretch goals
 
@@ -335,12 +399,12 @@ flythrough is a desktop Godot project only.
 - **Pushed during class** (commit `c3c8d49`): the full canyon in tiles with the flying
   camera, the HUD and the minimap, so the students could pull it and work on their own
   copies. The rock colours, the river and the README came after that push and were
-  pushed after class (commit `bb952c1`).
+  pushed after class (commit `bb952c1`). Phase 3, the rain, came after that and was
+  pushed on 2026-12-03, together with a tidier layout: the scripts, shaders and scene
+  moved into `scripts/`, `shaders/` and `scenes/`.
 - **These notes are in the repository on purpose.** They are the roughly 30 minutes of
   prep Joe did with Claude before the class, and the students can read them.
 
 ## Open
 
-- Nothing from the plan is waiting to be pushed. The README, the rock colours and the
-  river went up after class on 2026-12-03 (commit `bb952c1`).
 - The items under "Planned but not done" are still open.

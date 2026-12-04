@@ -1,0 +1,14 @@
+[remap]
+
+importer="glsl"
+type="RDShaderFile"
+uid="uid://cku2w4le2b5cy"
+path="res://.godot/imported/rain.glsl-2e76d424e30bf68df32699a9d57c8c2b.res"
+
+[deps]
+
+source_file="res://shaders/rain.glsl"
+dest_files=["res://.godot/imported/rain.glsl-2e76d424e30bf68df32699a9d57c8c2b.res"]
+
+[params]
+

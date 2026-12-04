@@ -3,7 +3,6 @@ extends Camera3D
 ##
 ##   W / S          nose down / nose up   (like pushing and pulling a stick)
 ##   A / D          roll left / right     (banking makes the plane turn)
-##   Q / E          rudder left / right
 ##   Up / Down      more / less throttle
 ##   Space          level off
 ##   R              back to the start
@@ -11,7 +10,6 @@ extends Camera3D
 
 const PITCH_RATE := 0.9   # radians per second
 const ROLL_RATE := 1.6
-const YAW_RATE := 0.5
 const BANK_TURN_RATE := 0.8   # how fast a full 90 degree bank turns the plane
 const MAX_SPEED := 100.0      # Godot units per second; one unit is 30 m, so 3000 m/s
 const THROTTLE_RATE := 10.0   # how fast the speed changes: 300 m/s each second
@@ -35,8 +33,8 @@ func _ready() -> void:
 	make_hud()
 
 
-## The HUD: a dark panel at the bottom of the screen with three readouts,
-## and the list of keys in the top left corner.
+## The HUD: a dark panel at the bottom of the screen with three readouts.
+## (The panel of controls in the top left is made by main.gd.)
 func make_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -58,13 +56,6 @@ func make_hud() -> void:
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 
-	var keys := Label.new()
-	keys.text = "W/S pitch   A/D roll   Q/E rudder   Up/Down throttle   Space level   R restart   Esc quit"
-	keys.position = Vector2(16, 12)
-	keys.add_theme_font_size_override("font_size", 20)
-	keys.add_theme_color_override("font_outline_color", Color.BLACK)
-	keys.add_theme_constant_override("outline_size", 6)
-	layer.add_child(keys)
 
 	if minimap_texture:
 		make_minimap(layer)
@@ -147,10 +138,8 @@ func _process(delta: float) -> void:
 
 	var pitch := pressed(KEY_S) - pressed(KEY_W)   # positive is nose up
 	var roll := pressed(KEY_D) - pressed(KEY_A)    # positive is right wing down
-	var yaw := pressed(KEY_Q) - pressed(KEY_E)     # positive is nose left
 	rotate_object_local(Vector3.RIGHT, pitch * PITCH_RATE * delta)
 	rotate_object_local(Vector3.FORWARD, roll * ROLL_RATE * delta)
-	rotate_object_local(Vector3.UP, yaw * YAW_RATE * delta)
 
 	# A banked plane turns toward its low wing. basis.x is the right wing;
 	# its y is positive when the right wing is high, which is a left turn.
