@@ -36,6 +36,7 @@ var layer_cols := 0
 var layer_rows := 0
 var layers_upper := PackedByteArray()
 var layers_lower := PackedByteArray()
+var raining := false                      # V switches the rain on and off
 var layer_colouring := false              # B switches the terrain between rock colours and layer colours
 
 
@@ -173,13 +174,12 @@ const RIVER_FLOW := 2000.0
 const RIVER_FILE := "res://dem/gc_river.bin"
 const SEED_METRES := 8.0
 const SEED_HALF_WIDTH := 1
-## True: it rains now and then, as below. False: the river is the only water.
-const WET_PERIODS := false
-## The wet periods: every WET_EVERY steps it rains everywhere for WET_STEPS steps,
-## WET_RAIN_METRES deep in all. Far more than real rain, like the river.
-const WET_EVERY := 5000
-const WET_STEPS := 1000
-const WET_RAIN_METRES := 0.25
+## The rain, which V switches on and off. While it is on, this many millimetres of
+## depth fall on every sample each step, and nothing dries. While it is off, still
+## water dries up at the same rate, so what N steps of rain put on flat ground is gone
+## after N dry steps. Moving water never dries (see rain.glsl). The numbers are chosen
+## for how it looks, not from physics, and are far more than real rain.
+const RAIN_MM_PER_STEP := 0.25
 ## How fast flowing water cuts ordinary rock, the weakest flow that cuts at all, and
 ## the most that can be cut in one step, in metres.
 const ERODIBILITY := 1.0
@@ -196,9 +196,6 @@ const TIME_STEP := 0.5
 const GRAVITY := 9.81 / 30.0
 ## The fraction of the flow lost to friction each step, so waves die down.
 const FRICTION := 0.005
-## How fast water evaporates, in metres of depth per simulated hour. Far faster than
-## real evaporation (a few millimetres a day), so thin films dry up while you watch.
-const EVAPORATION_METRES_PER_HOUR := 1.0
 ## Water deeper than this is drawn as a surface; thinner water is not drawn at all.
 const SURFACE_METRES := 0.2
 ## The speeds the Left and Right arrows step through, in steps per second.
@@ -310,14 +307,9 @@ func first_water() -> PackedByteArray:
 	return depths.to_byte_array()
 
 
-## True if it is raining at the given step: the wet periods, the first one at the start.
-func is_wet(step: int) -> bool:
-	return ERODE and WET_PERIODS and step % WET_EVERY < WET_STEPS
-
-
-## Runs on the render thread: moves the water the given number of steps, the first
-## of them being step number first_step. With ERODE on, each step also cuts the ground.
-func run_rain_steps(first_step: int, count: int) -> void:
+## Runs on the render thread: moves the water the given number of steps, with rain
+## falling or not. With ERODE on, each step also cuts the ground.
+func run_rain_steps(count: int, rain_falls: bool) -> void:
 	var units := EXAGGERATION / 30.0   # Godot units of height in a metre
 	var params := PackedByteArray()
 	params.resize(64)
@@ -326,9 +318,10 @@ func run_rain_steps(first_step: int, count: int) -> void:
 	params.encode_float(12, TIME_STEP)
 	params.encode_float(16, GRAVITY)
 	params.encode_float(20, FRICTION)
-	# With no rain there are no thin films to dry up, and the river must not dry up.
-	var drying := EVAPORATION_METRES_PER_HOUR if WET_PERIODS or not ERODE else 0.0
-	params.encode_float(24, drying / 3600.0 * TIME_STEP * units)
+	# It either rains or dries, never both.
+	var rain := RAIN_MM_PER_STEP / 1000.0 * units
+	params.encode_float(24, 0.0 if rain_falls else rain)
+	params.encode_float(28, rain if rain_falls else 0.0)
 	params.encode_s32(32, RIVER_SOURCE.x)
 	params.encode_s32(36, RIVER_SOURCE.y)
 	if ERODE:
@@ -347,8 +340,6 @@ func run_rain_steps(first_step: int, count: int) -> void:
 	rd.compute_list_bind_compute_pipeline(list, rain_pipeline)
 	rd.compute_list_bind_uniform_set(list, rain_uniforms, 0)
 	for n in count:
-		params.encode_float(28,
-			WET_RAIN_METRES / WET_STEPS * units if is_wet(first_step + n) else 0.0)
 		for pass_number in passes:
 			params.encode_s32(8, pass_number)
 			rd.compute_list_set_push_constant(list, params, params.size())
@@ -379,6 +370,7 @@ func reset_rain() -> void:
 
 
 ## Q starts and stops the water. E puts everything back and stops, as at the start.
+## V switches the rain on and off. B switches the ground's colouring.
 ## The Left and Right arrows make the simulation slower and faster.
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
@@ -388,9 +380,12 @@ func _unhandled_input(event: InputEvent) -> void:
 			running = not running
 		KEY_E:
 			running = false
+			raining = false
 			RenderingServer.call_on_render_thread(reset_rain)
 			rain_step = 0
 			step_clock = 0.0
+		KEY_V:
+			raining = ERODE and not raining
 		KEY_B:
 			layer_colouring = not layer_colouring
 			terrain_material.set_shader_parameter("show_layers", layer_colouring)
@@ -406,7 +401,7 @@ func _process(delta: float) -> void:
 		var count := mini(floori(step_clock), MOST_STEPS_PER_FRAME)
 		step_clock -= floorf(step_clock)
 		if count > 0 and rain_uniforms.is_valid():
-			RenderingServer.call_on_render_thread(run_rain_steps.bind(rain_step, count))
+			RenderingServer.call_on_render_thread(run_rain_steps.bind(count, raining))
 			rain_step += count
 	update_clock()
 
@@ -470,6 +465,7 @@ func add_controls_panel(layer: CanvasLayer) -> void:
 		["EROSION" if ERODE else "WATER", ""],
 		["Q", "start / stop"],
 		["E", "reset"],
+		["V", "rain on / off"],
 		["B", "rock colours / layer colours"],
 		["Left / Right", "slower / faster"],
 		["", ""],
@@ -500,9 +496,9 @@ func update_clock() -> void:
 		clock_time.text = "%.2f Myr" % (rain_step * YEARS_PER_STEP / 1e6)
 		clock_state.text = "%s   %d steps/s" % [state, speed]
 		clock_step.text = "%s   step %s" % [
-			"WET PERIOD" if is_wet(rain_step) else "dry", format_thousands(rain_step)]
+			"RAINING" if raining else "dry", format_thousands(rain_step)]
 		clock_step.add_theme_color_override("font_color",
-			Color(0.6, 0.85, 1.0) if is_wet(rain_step) else Color(0.75, 0.75, 0.75))
+			Color(0.6, 0.85, 1.0) if raining else Color(0.75, 0.75, 0.75))
 	else:
 		clock_time.text = "%.1f h" % (rain_step * TIME_STEP / 3600.0)
 		clock_state.text = "%s   %d steps/s  (%dx real time)" % [
@@ -633,7 +629,7 @@ func save_screenshot() -> void:
 			var wanted := int(argument.trim_prefix("--steps="))
 			while rain_step < wanted:
 				var count := mini(200, wanted - rain_step)
-				RenderingServer.call_on_render_thread(run_rain_steps.bind(rain_step, count))
+				RenderingServer.call_on_render_thread(run_rain_steps.bind(count, raining))
 				rain_step += count
 				await get_tree().process_frame
 	for n in 10:

@@ -41,7 +41,7 @@ layout(push_constant, std430) uniform Params {
 	float dt;         // seconds of simulated time per step
 	float gravity;    // in Godot units a second squared
 	float friction;   // the fraction of the flow lost each step, so waves die down
-	float evaporation;  // the depth of shallow water that dries up each step, in Godot units
+	float evaporation;  // the depth of still water that dries up each step, in Godot units
 	float rain;       // the depth of rain that falls each step, in Godot units
 	ivec2 source;     // the sample where the river comes in
 	float source_depth;  // the depth of water the river adds there each step
@@ -54,9 +54,10 @@ layout(push_constant, std430) uniform Params {
 
 // The river comes in over a small disc of samples around the source.
 const float SOURCE_RADIUS = 2.5;
-// Water shallower than this, in metres, dries up at the full rate; deeper water
-// dries up more slowly, so rivers and lakes last and thin films do not.
-const float SHALLOW_METRES = 4.0;
+// Water slower than STILL_SPEED, in metres a second, dries up at the full rate.
+// Water faster than MOVING_SPEED does not dry up at all. In between it is part way.
+const float STILL_SPEED = 0.1;
+const float MOVING_SPEED = 0.3;
 
 bool inside(ivec2 at) {
 	return at.x >= 0 && at.y >= 0 && at.x < p.size.x && at.y < p.size.y;
@@ -211,10 +212,11 @@ void main() {
 		// in from its west neighbour is that neighbour's flow east, and so on.
 		vec4 out_flow = imageLoad(flow, here);
 		// The west neighbour's east pipe, the east neighbour's west pipe, and so on.
-		float flowing_in = flowing_in_from(here + ivec2(-1, 0), 1)
-			+ flowing_in_from(here + ivec2(1, 0), 0)
-			+ flowing_in_from(here + ivec2(0, -1), 3)
-			+ flowing_in_from(here + ivec2(0, 1), 2);
+		float from_west = flowing_in_from(here + ivec2(-1, 0), 1);
+		float from_east = flowing_in_from(here + ivec2(1, 0), 0);
+		float from_north = flowing_in_from(here + ivec2(0, -1), 3);
+		float from_south = flowing_in_from(here + ivec2(0, 1), 2);
+		float flowing_in = from_west + from_east + from_north + from_south;
 		float flowing_out = out_flow.x + out_flow.y + out_flow.z + out_flow.w;
 		float depth = imageLoad(water, here).r + p.dt * (flowing_in - flowing_out);
 		// Rain falls everywhere, and the river comes in at its source.
@@ -222,9 +224,14 @@ void main() {
 		if (distance(vec2(here), vec2(p.source)) <= SOURCE_RADIUS) {
 			depth += p.source_depth;
 		}
-		// Shallow water dries up; deep water hardly at all.
-		float shallow = clamp(1.0 - depth * p.metres_per_unit / SHALLOW_METRES, 0.1, 1.0);
-		depth -= p.evaporation * shallow;
+		// Still water dries up, at the same rate whatever its depth. Moving water is
+		// spared, or the river would dry up where it runs shallow. How fast the water
+		// moves is what passes through the sample divided by the depth.
+		vec2 passing = 0.5 * vec2(
+			from_west - out_flow.x + out_flow.y - from_east,
+			from_north - out_flow.z + out_flow.w - from_south);
+		float speed = length(passing) / max(depth, 1e-6) * p.metres_per_unit;   // metres a second
+		depth -= p.evaporation * (1.0 - smoothstep(STILL_SPEED, MOVING_SPEED, speed));
 		// The edges of the map are walls, except where the ground is down at the base
 		// level: there the water runs off the map. That is the notch where the river leaves.
 		bool way_out = on_edge(here) && imageLoad(ground, here).r <= p.base_level;

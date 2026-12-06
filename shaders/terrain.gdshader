@@ -75,7 +75,8 @@ void fragment() {
 
 	// The rock colours, from the lowest layer up. These are the six layers the
 	// erosion uses, so a colour change on a wall is a change of rock.
-	vec3 rock = vec3(0.27, 0.22, 0.22);                                             // F, inner gorge: dark rock
+	// F is kept light: a dark rock here looks like deep water from the air.
+	vec3 rock = vec3(0.60, 0.50, 0.48);                                             // F, inner gorge: grey-pink rock
 	rock = layer(rock, vec3(0.50, 0.43, 0.33), low.g * metres_per_unit, wavy);      // E, ledge: brown and olive
 	rock = layer(rock, vec3(0.62, 0.30, 0.22), low.r * metres_per_unit, wavy);      // D, main cliff: red
 	rock = layer(rock, vec3(0.72, 0.42, 0.28), high.a * metres_per_unit, wavy);     // C, the bench: rust

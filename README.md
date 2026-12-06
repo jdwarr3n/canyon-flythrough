@@ -51,6 +51,7 @@ canyons.
 |---|---|
 | Q | Start or stop |
 | E | Reset: the plateau again, dry, the clock back to 0, stopped |
+| V | Rain on / off. While it is on, rain falls everywhere and nothing dries. While it is off, still water dries up at the same rate. |
 | B | Switch the ground between its rock colours and the colours of the estimated rock layers (see [layer-notes.md](layer-notes.md)) |
 | Left / Right arrow | Slower / faster, from 1 to 1,200 steps a second |
 
@@ -143,7 +144,7 @@ All of these are constants near the top of a file.
 | The rock colours and the heights where the layers change | `shaders/terrain.gdshader` | the `layer(...)` lines |
 | Whether the ground is cut | `scripts/main.gd` | `ERODE` |
 | How much water the river brings | `scripts/main.gd` | `RIVER_FLOW` |
-| How often it rains, for how long, and how much | `scripts/main.gd` | `WET_EVERY`, `WET_STEPS`, `WET_RAIN_METRES` |
+| How hard it rains while the rain is on, and how fast still water dries while it is off | `scripts/main.gd` | `RAIN_MM_PER_STEP` |
 | How fast water cuts, and the weakest flow that cuts | `scripts/main.gd` | `ERODIBILITY`, `CUT_THRESHOLD` |
 | How hard each rock layer is and how steep it stands | `shaders/rain.glsl` | `rock_at` |
 | The shape of the starting plateau | `tools/make_plateau.py` | the constants at the top |
@@ -151,7 +152,6 @@ All of these are constants near the top of a file.
 | How long one step is, in simulated seconds | `scripts/main.gd` | `TIME_STEP` |
 | How quickly the flow slows down | `scripts/main.gd` | `FRICTION` |
 | How deep water must be to show as a surface | `scripts/main.gd` | `SURFACE_METRES` |
-| How fast water evaporates | `scripts/main.gd` | `EVAPORATION_METRES_PER_HOUR` |
 | The colour of the water | `shaders/water.gdshader` | `ALBEDO` |
 
 One Godot unit is one sample of the data, which is 30 m on the ground. East is +X,
