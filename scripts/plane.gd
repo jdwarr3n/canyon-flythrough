@@ -23,6 +23,7 @@ var heading_readout: Label
 
 # The minimap: main.gd sets the picture and the size of the terrain it covers.
 var minimap_texture: Texture2D
+var minimap_material: Material   # turns the picture's heights into colours
 var map_size := Vector2(1, 1)   # columns and rows of the terrain, in Godot units
 var marker: Control
 
@@ -73,6 +74,7 @@ func make_minimap(layer: CanvasLayer) -> void:
 	layer.add_child(frame)
 	var picture := TextureRect.new()
 	picture.texture = minimap_texture
+	picture.material = minimap_material
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	picture.stretch_mode = TextureRect.STRETCH_SCALE
 	picture.custom_minimum_size = Vector2(320, 320 * map_size.y / map_size.x)

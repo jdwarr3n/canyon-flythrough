@@ -12,31 +12,51 @@
 // carries on from one step to the next, water builds up speed down a gentle river
 // instead of seeping, the way real water does.
 //
-// It runs in two passes:
+// It runs in three passes:
 //
 //   Pass 0 updates the flow in the four pipes leaving each sample.
-//   Pass 1 adds up what flows in from the neighbours and updates the depth.
+//   Pass 1 adds up what flows in from the neighbours and updates the depth. It also
+//          adds the rain and the river, and takes away what evaporates.
+//   Pass 2 wears the ground away under flowing water, and lets steep rock fall.
 //
 // Each sample only ever writes its own values, so the threads running at once never
 // get in each other's way, and no water is lost or made up.
 
 layout(local_size_x = 8, local_size_y = 8, local_size_z = 1) in;
 
-layout(r32f, set = 0, binding = 0) uniform restrict readonly image2D ground;  // height of the ground
+layout(r32f, set = 0, binding = 0) uniform restrict image2D ground;           // height of the ground
 layout(r32f, set = 0, binding = 1) uniform restrict image2D water;            // depth of the water
 // The flow out of each sample, in cubic Godot units a second, through the pipes to
 // its west (x), east (y), north (z) and south (w) neighbours.
 layout(rgba32f, set = 0, binding = 2) uniform restrict image2D flow;
+// The rock layers estimated from the real canyon (see layer-notes.md): six surfaces,
+// as heights in Godot units, on a coarse grid. The top of the rock and the first three
+// boundaries are in one texture; the last two boundaries are in the other.
+layout(set = 0, binding = 3) uniform sampler2D layers_upper;
+layout(set = 0, binding = 4) uniform sampler2D layers_lower;
 
 layout(push_constant, std430) uniform Params {
 	ivec2 size;       // columns and rows
-	int pass;         // 0 or 1
+	int pass;         // 0, 1 or 2
 	float dt;         // seconds of simulated time per step
 	float gravity;    // in Godot units a second squared
 	float friction;   // the fraction of the flow lost each step, so waves die down
-	float evaporation;  // the depth of water that evaporates each step, in Godot units
-	float unused;     // pads the block to 32 bytes
+	float evaporation;  // the depth of shallow water that dries up each step, in Godot units
+	float rain;       // the depth of rain that falls each step, in Godot units
+	ivec2 source;     // the sample where the river comes in
+	float source_depth;  // the depth of water the river adds there each step
+	float erodibility;   // how fast flowing water cuts ordinary rock; 0 turns erosion off
+	float threshold;     // flow weaker than this cuts nothing
+	float most_cut;      // the most the ground can be cut in one step, in Godot units
+	float base_level;    // the ground is never cut below this height, in Godot units
+	float metres_per_unit;  // metres of real height in one Godot unit of height
 } p;
+
+// The river comes in over a small disc of samples around the source.
+const float SOURCE_RADIUS = 2.5;
+// Water shallower than this, in metres, dries up at the full rate; deeper water
+// dries up more slowly, so rivers and lakes last and thin films do not.
+const float SHALLOW_METRES = 4.0;
 
 bool inside(ivec2 at) {
 	return at.x >= 0 && at.y >= 0 && at.x < p.size.x && at.y < p.size.y;
@@ -70,6 +90,98 @@ float flowing_in_from(ivec2 there, int pipe_back) {
 	return theirs.w;
 }
 
+bool on_edge(ivec2 at) {
+	return at.x == 0 || at.y == 0 || at.x == p.size.x - 1 || at.y == p.size.y - 1;
+}
+
+// The rock is in six layers, A at the top to F at the bottom, whose boundaries are
+// the surfaces in the two layer textures. Each layer has a hardness (how easily water
+// cuts it: higher is softer) and the steepest slope it can stand at. Hard layers make
+// cliffs; soft layers make gentle slopes. The slopes are the steep slopes measured in
+// the real canyon at each layer's depth; the hardnesses are guesses.
+// x is the hardness, y is the steepest slope as rise over run.
+vec2 rock_at(float height, ivec2 at) {
+	// Which layer: count the boundaries above this height, here. A metre of slack
+	// puts ground lying exactly on a boundary into the layer below it.
+	vec2 place = (vec2(at) + 0.5) / vec2(p.size);
+	vec4 high = textureLod(layers_upper, place, 0.0);
+	vec4 low = textureLod(layers_lower, place, 0.0);
+	float level = height - 1.0 / p.metres_per_unit;
+	if (low.g > level) return vec2(0.3, 2.2);     // F, inner gorge: very hard, stands at 65 degrees
+	if (low.r > level) return vec2(1.0, 1.0);     // E, ledge: in between, 45 degrees
+	if (high.a > level) return vec2(0.5, 1.6);    // D, main cliff: hard, 58 degrees
+	if (high.b > level) return vec2(1.6, 0.7);    // C, the bench: soft, 35 degrees
+	if (high.g > level) return vec2(0.5, 1.5);    // B, upper cliff: hard, 56 degrees
+	return vec2(0.8, 0.7);                        // A, rim cap: fairly hard, 35 degrees
+}
+
+// How far this sample stands above a neighbour, beyond what its rock can hold up.
+float overhang(float height, float steepest, ivec2 there, float distance_there) {
+	if (!inside(there)) {
+		return 0.0;
+	}
+	return height - imageLoad(ground, there).r - steepest * distance_there;
+}
+
+// Water deeper than this, in metres, cuts no faster for being deeper.
+const float DEEP_METRES = 10.0;
+
+// Pass 2: the ground under this sample is worn away by the water flowing over it.
+void erode(ivec2 here) {
+	// The samples on the edge of the map never change. The notch where the river
+	// leaves is one of them: it holds the level the whole river cuts down to.
+	if (on_edge(here)) {
+		return;
+	}
+	float height = imageLoad(ground, here).r;
+	float depth = imageLoad(water, here).r;
+	ivec2 west = here + ivec2(-1, 0);
+	ivec2 east = here + ivec2(1, 0);
+	ivec2 north = here + ivec2(0, -1);
+	ivec2 south = here + ivec2(0, 1);
+
+	if (depth > 0.0 && p.erodibility > 0.0) {
+		// How much water passes through this sample each second, from the pipes in
+		// and out of it; and how steeply the water surface slopes here.
+		vec4 out_flow = imageLoad(flow, here);
+		vec2 passing = 0.5 * vec2(
+			flowing_in_from(west, 1) - out_flow.x + out_flow.y - flowing_in_from(east, 0),
+			flowing_in_from(north, 3) - out_flow.z + out_flow.w - flowing_in_from(south, 2));
+		vec2 slope = 0.5 * vec2(surface(east) - surface(west), surface(south) - surface(north));
+		// The power of the stream: fast water on a steep slope cuts fast. Depth adds
+		// to the power only up to DEEP_METRES, so a deep lake, where the water hardly
+		// moves, cuts nothing. Nor does a thin sheet of water on flat ground: both
+		// are under the threshold.
+		float deep = DEEP_METRES / p.metres_per_unit;
+		float power = length(passing) * min(1.0, deep / depth) * min(length(slope), 2.0);
+		float cut = p.erodibility * rock_at(height, here).x * max(0.0, power - p.threshold);
+		// Water never digs a hole: the ground is not cut below its lowest neighbour.
+		// So a river bed always slopes down toward the way out, and cutting spreads
+		// upstream from there. Nor is the ground cut below the base level.
+		float lowest_near = min(
+			min(imageLoad(ground, west).r, imageLoad(ground, east).r),
+			min(imageLoad(ground, north).r, imageLoad(ground, south).r));
+		float no_lower = min(height, max(lowest_near, p.base_level));
+		height = max(height - min(cut, p.most_cut), no_lower);
+	}
+
+	// Rock that stands steeper than its layer can hold falls away, a part each step.
+	// This is what widens the canyon: the river cuts down and the walls follow.
+	float steepest = rock_at(height, here).y;
+	float too_high = 0.0;
+	too_high = max(too_high, overhang(height, steepest, west, 1.0));
+	too_high = max(too_high, overhang(height, steepest, east, 1.0));
+	too_high = max(too_high, overhang(height, steepest, north, 1.0));
+	too_high = max(too_high, overhang(height, steepest, south, 1.0));
+	too_high = max(too_high, overhang(height, steepest, here + ivec2(-1, -1), 1.414));
+	too_high = max(too_high, overhang(height, steepest, here + ivec2(1, -1), 1.414));
+	too_high = max(too_high, overhang(height, steepest, here + ivec2(-1, 1), 1.414));
+	too_high = max(too_high, overhang(height, steepest, here + ivec2(1, 1), 1.414));
+	height -= 0.25 * too_high;
+
+	imageStore(ground, here, vec4(height));
+}
+
 void main() {
 	ivec2 here = ivec2(gl_GlobalInvocationID.xy);
 	if (!inside(here)) {
@@ -94,7 +206,7 @@ void main() {
 			new_flow *= depth / leaving;
 		}
 		imageStore(flow, here, new_flow);
-	} else {
+	} else if (p.pass == 1) {
 		// The depth changes by what flows in minus what flows out. A sample's flow
 		// in from its west neighbour is that neighbour's flow east, and so on.
 		vec4 out_flow = imageLoad(flow, here);
@@ -105,10 +217,19 @@ void main() {
 			+ flowing_in_from(here + ivec2(0, 1), 2);
 		float flowing_out = out_flow.x + out_flow.y + out_flow.z + out_flow.w;
 		float depth = imageLoad(water, here).r + p.dt * (flowing_in - flowing_out);
-		// A little evaporates everywhere, so thin films of water dry up.
-		depth -= p.evaporation;
-		// Water that reaches the edge of the map runs off it.
-		bool edge = here.x == 0 || here.y == 0 || here.x == p.size.x - 1 || here.y == p.size.y - 1;
-		imageStore(water, here, vec4(edge ? 0.0 : max(depth, 0.0)));
+		// Rain falls everywhere, and the river comes in at its source.
+		depth += p.rain;
+		if (distance(vec2(here), vec2(p.source)) <= SOURCE_RADIUS) {
+			depth += p.source_depth;
+		}
+		// Shallow water dries up; deep water hardly at all.
+		float shallow = clamp(1.0 - depth * p.metres_per_unit / SHALLOW_METRES, 0.1, 1.0);
+		depth -= p.evaporation * shallow;
+		// The edges of the map are walls, except where the ground is down at the base
+		// level: there the water runs off the map. That is the notch where the river leaves.
+		bool way_out = on_edge(here) && imageLoad(ground, here).r <= p.base_level;
+		imageStore(water, here, vec4(way_out ? 0.0 : max(depth, 0.0)));
+	} else {
+		erode(here);
 	}
 }

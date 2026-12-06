@@ -35,7 +35,8 @@ void vertex() {
 	ivec2 at = ivec2(round(VERTEX.xz));
 	sample_position = VERTEX.xz;
 	water_depth = texelFetch(depth, at, 0).r;
-	VERTEX.y += water_depth;
+	// The ground comes from its texture, not the mesh: the erosion may have cut it.
+	VERTEX.y = texelFetch(ground, at, 0).r + water_depth;
 	// The slope of the water surface, from its height at the four neighbours.
 	NORMAL = normalize(vec3(
 		surface_at(at + ivec2(-1, 0)) - surface_at(at + ivec2(1, 0)),

@@ -290,6 +290,41 @@ The constants to experiment with are at the top of the rain section in `scripts/
 `RAIN_METRES`, `TIME_STEP`, `FRICTION`, `EVAPORATION_METRES_PER_HOUR` and
 `SURFACE_METRES`.
 
+### Phase 4: erosion (on the `erosion` branch, not yet committed)
+
+Added on 2026-12-05, two days after class. The canyon starts filled in and the water
+cuts it out again. It is for looking at, not for predicting.
+
+- **The start** is `dem/gc_plateau.bin`, made by `tools/make_plateau.py`: a smooth
+  slope from 2,000 m where the river enters (south-east) to 1,750 m where it leaves
+  (west), with a print of the real canyon at most 160 m deep, low bumps, every hollow
+  filled, and a notch at the way out cut down to the real river at 492 m.
+- **The water** is the Phase 3 virtual pipes, unchanged. A river of 20,000 m³/s comes
+  in at the source, and every 5,000 steps it rains for 1,000 steps, 0.25 m in all. The
+  edges of the map are now walls, except the notch.
+- **The cutting** is a third pass in `rain.glsl`. The cut is erodibility × rock
+  hardness × (stream power − threshold), where stream power is the flow through the
+  sample times the slope of the water surface. Depth counts only up to 10 m.
+- **No holes.** The ground is never cut below its lowest neighbour or below 492 m. So
+  the river bed always slopes down to the notch, and the cutting spreads upstream from
+  it. Before this rule, sloshing lakes dug pits up to 545 m deep.
+- **The walls.** Each rock layer has a steepest slope it can stand at. Ground steeper
+  than that drops by a quarter of the excess each step. Hard layers make cliffs and
+  soft ones slopes. The rock that is cut or falls is removed, not moved.
+- **The terrain and the minimap** now read the ground heights from the graphics card,
+  so both change as the ground is cut.
+- **The clock** calls each step 100 years. That is a label: the water moves in
+  half-second steps.
+
+Measured on the laptop: 50,000 steps (5 Myr on the clock) take about 26 s when run
+flat out from the command line. After them the river bed slopes from 1,694 m near the
+source to 492 m at the notch, the deepest cut is 1,147 m, and 1.0 million of the 6
+million samples have been cut by more than 100 m.
+
+Tuning history: the first try rained 6 m in each wet period and cut 3 times faster,
+and the whole plateau washed away in 20,000 steps. With 1 m of rain the gorge filled
+into a lake 200 m deep. 0.25 m keeps the river a river.
+
 ### Planned but not done
 
 - **Checking for a mirrored terrain.** Nobody compared the 3D view with the Project 12
