@@ -126,17 +126,27 @@ float overhang(float height, float steepest, ivec2 there, float distance_there) 
 
 // Water deeper than this, in metres, cuts no faster for being deeper.
 const float DEEP_METRES = 10.0;
+// How steeply the land is taken to fall away beyond the west edge of the map, as rise
+// over run. It sets how fast the notch where the river leaves is cut down.
+const float EDGE_SLOPE = 0.5;
+// The gentlest slope a river bed can be cut to, as rise over run: 1.5 m in a
+// kilometre, about the slope of the real Colorado through the canyon.
+const float LEAST_SLOPE = 0.0015;
 
 // Pass 2: the ground under this sample is worn away by the water flowing over it.
 void erode(ivec2 here) {
-	// The samples on the edge of the map never change. The notch where the river
-	// leaves is one of them: it holds the level the whole river cuts down to.
-	if (on_edge(here)) {
+	// The samples on the north, south and east edges of the map never change. Those
+	// on the west edge do. Pass 1 cuts them by the water leaving over them, which
+	// makes the notch where the river leaves; here their walls fall back like any
+	// others, so the notch widens. Nothing is cut below the base level.
+	bool west_edge = here.x == 0 && here.y > 0 && here.y < p.size.y - 1;
+	if (on_edge(here) && !west_edge) {
 		return;
 	}
 	float height = imageLoad(ground, here).r;
 	float depth = imageLoad(water, here).r;
-	ivec2 west = here + ivec2(-1, 0);
+	// A sample on the west edge has no neighbour to the west: it stands in for it.
+	ivec2 west = west_edge ? here : here + ivec2(-1, 0);
 	ivec2 east = here + ivec2(1, 0);
 	ivec2 north = here + ivec2(0, -1);
 	ivec2 south = here + ivec2(0, 1);
@@ -146,7 +156,7 @@ void erode(ivec2 here) {
 		// and out of it; and how steeply the water surface slopes here.
 		vec4 out_flow = imageLoad(flow, here);
 		vec2 passing = 0.5 * vec2(
-			flowing_in_from(west, 1) - out_flow.x + out_flow.y - flowing_in_from(east, 0),
+			flowing_in_from(here + ivec2(-1, 0), 1) - out_flow.x + out_flow.y - flowing_in_from(east, 0),
 			flowing_in_from(north, 3) - out_flow.z + out_flow.w - flowing_in_from(south, 2));
 		vec2 slope = 0.5 * vec2(surface(east) - surface(west), surface(south) - surface(north));
 		// The power of the stream: fast water on a steep slope cuts fast. Depth adds
@@ -156,13 +166,17 @@ void erode(ivec2 here) {
 		float deep = DEEP_METRES / p.metres_per_unit;
 		float power = length(passing) * min(1.0, deep / depth) * min(length(slope), 2.0);
 		float cut = p.erodibility * rock_at(height, here).x * max(0.0, power - p.threshold);
-		// Water never digs a hole: the ground is not cut below its lowest neighbour.
-		// So a river bed always slopes down toward the way out, and cutting spreads
-		// upstream from there. Nor is the ground cut below the base level.
+		// Water never digs a hole, nor a flat floor: the ground is not cut lower than
+		// a small step above its lowest neighbour. So a river bed always slopes down
+		// toward the way out, at least as steeply as LEAST_SLOPE, and the water on it
+		// keeps running instead of spreading into a lake. Cutting spreads upstream
+		// from the way out. Nor is the ground cut below the base level.
 		float lowest_near = min(
 			min(imageLoad(ground, west).r, imageLoad(ground, east).r),
 			min(imageLoad(ground, north).r, imageLoad(ground, south).r));
-		float no_lower = min(height, max(lowest_near, p.base_level));
+		// A sample is 30 m across, so the step up from a neighbour is the slope times 30 m.
+		float step_up = LEAST_SLOPE * 30.0 / p.metres_per_unit;
+		float no_lower = min(height, max(lowest_near + step_up, p.base_level));
 		height = max(height - min(cut, p.most_cut), no_lower);
 	}
 
@@ -232,9 +246,21 @@ void main() {
 			from_north - out_flow.z + out_flow.w - from_south);
 		float speed = length(passing) / max(depth, 1e-6) * p.metres_per_unit;   // metres a second
 		depth -= p.evaporation * (1.0 - smoothstep(STILL_SPEED, MOVING_SPEED, speed));
-		// The edges of the map are walls, except where the ground is down at the base
-		// level: there the water runs off the map. That is the notch where the river leaves.
-		bool way_out = on_edge(here) && imageLoad(ground, here).r <= p.base_level;
+		// The west edge of the map is open: water that reaches it runs off, as if the
+		// land carried on downhill beyond. The other edges are walls, unless their
+		// ground is down at the base level.
+		float height = imageLoad(ground, here).r;
+		bool way_out = here.x == 0 || (on_edge(here) && height <= p.base_level);
+		if (way_out && p.erodibility > 0.0 && depth > 0.0) {
+			// The water leaving cuts the edge it leaves over. The shader knows how
+			// much water leaves, but not how steeply the land falls beyond the map,
+			// so that slope is assumed: EDGE_SLOPE. Where the river leaves, nearly all
+			// the water goes over a few samples, and they are cut into a notch.
+			float leaving = depth / p.dt;   // through this sample, a second
+			float cut = p.erodibility * rock_at(height, here).x
+				* max(0.0, leaving * EDGE_SLOPE - p.threshold);
+			imageStore(ground, here, vec4(max(height - min(cut, p.most_cut), min(height, p.base_level))));
+		}
 		imageStore(water, here, vec4(way_out ? 0.0 : max(depth, 0.0)));
 	} else {
 		erode(here);

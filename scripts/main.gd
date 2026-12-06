@@ -185,8 +185,8 @@ const RAIN_MM_PER_STEP := 0.25
 const ERODIBILITY := 1.0
 const CUT_THRESHOLD := 0.00005
 const MOST_CUT_METRES := 0.03
-## The ground is never cut below this height, in metres: the real river where it leaves the map.
-const BASE_LEVEL_METRES := 492.0
+## The ground is never cut below this height, in metres: sea level.
+const BASE_LEVEL_METRES := 0.0
 ## The meshes are drawn this far outside their first shape, in Godot units, because
 ## the ground sinks and the water rises after they are made.
 const CULL_MARGIN := 70.0
@@ -331,8 +331,9 @@ func run_rain_steps(count: int, rain_falls: bool) -> void:
 		params.encode_float(44, ERODIBILITY)
 	params.encode_float(48, CUT_THRESHOLD)
 	params.encode_float(52, MOST_CUT_METRES * units)
-	# Water runs off the map at edge samples down at the base level. Without ERODE
-	# that is every edge sample, as the base level is then above all the ground.
+	# Water runs off the west edge of the map, and off any other edge sample down at
+	# the base level. Without ERODE that is every edge sample, as the base level is
+	# then above all the ground.
 	params.encode_float(56, BASE_LEVEL_METRES * units + 0.001 if ERODE else 1e9)
 	params.encode_float(60, 30.0 / EXAGGERATION)
 	var passes := 3 if ERODE else 2
@@ -584,17 +585,19 @@ func add_light() -> void:
 	add_child(world)
 
 
-## Where the river leaves the map (column, row): the notch in the west edge.
+## Where the river leaves the map (column, row), on the west edge. The water cuts a
+## notch there.
 const NOTCH := Vector2i(0, 1721)
 
-## The plane starts just west of the notch, 300 m above the plateau there, facing
-## east up the river with its nose a little down. It starts at rest: Up arrow to move.
+## The plane starts off the map, 3 km west of where the river leaves and 1,200 m above
+## the plateau there, looking down at that spot. It starts at rest: Up arrow to move.
 func add_camera() -> void:
 	var plane := Camera3D.new()
 	plane.set_script(preload("res://scripts/plane.gd"))
-	plane.position = Vector3(NOTCH.x - 20.0,
-		height_at(NOTCH.x + 5, NOTCH.y) + 300.0 / 30.0 * EXAGGERATION, NOTCH.y)
-	plane.rotation_degrees = Vector3(-12.0, -90.0, 0.0)
+	var edge_height := height_at(NOTCH.x, NOTCH.y)
+	plane.position = Vector3(NOTCH.x - 100.0, edge_height + 1200.0 / 30.0 * EXAGGERATION, NOTCH.y)
+	var looking_at := Vector3(NOTCH.x, edge_height - 300.0 / 30.0 * EXAGGERATION, NOTCH.y)
+	plane.basis = Basis.looking_at(looking_at - plane.position, Vector3.UP)
 	plane.speed = 0.0
 	plane_start = plane.position
 	plane.metres_per_unit_up = 30.0 / EXAGGERATION

@@ -2,9 +2,13 @@
 
 Fly a plane over the Grand Canyon. The terrain is the elevation data from COMP 665
 (Practice 5, Projects 12 and 13), drawn as a triangle mesh in the Godot game engine:
-3000 × 2000 samples, about 12 million triangles. The rock is coloured in layers by
-height. On the `erosion` branch the canyon starts filled in, as a plateau, and a river
-and rain cut it out again while you fly, simulated on the graphics card.
+3000 × 2000 samples, about 12 million triangles.
+
+**This is the `erosion` branch, which is experimental.** Here the canyon starts filled
+in, as a plateau, and a river and rain cut it out again while you fly, simulated on
+the graphics card. The `main` branch has the real canyon, with rain that drains but
+cuts nothing. [erosion-notes.md](erosion-notes.md) explains how the erosion was
+designed and what it gets wrong.
 
 It was built live in the last class meeting of Fall 2026 by prompting Claude.
 [notes.md](notes.md) has the prep notes (where the data comes from, the scale, the plan)
@@ -18,7 +22,7 @@ and an account of what was built in class.
 3. Start Godot, click **Import**, and pick the `project.godot` file in the folder.
 4. Press **F5** to run.
 
-You start at rest just west of the notch where the river leaves the map, facing east up the river; press the Up arrow to move. The ground appears piece by
+You start at rest off the map, 3 km west of where the river leaves it and high above, looking down at that spot; press the Up arrow to move. The ground appears piece by
 piece over several seconds, nearest ground first. You can fly while it builds.
 
 ## Controls
@@ -39,43 +43,49 @@ There is no gravity and nothing stops you from flying through the ground.
 
 ## Erosion
 
-You start over a plateau: the canyon filled back in, with only a faint print of where
-the river and its side streams ran. Press Q. A river comes in at the south-east corner
-and runs to the west edge, where a notch in the edge is already cut down to the height
-of the real river. The flowing water cuts the ground. The cutting starts at the notch
-and works its way upstream, and the walls fall back behind it. Every so often there is
-a wet period: it rains everywhere, streams run down the sides, and they cut the side
-canyons.
+You start off the map, west of it and high up, looking down at the place where the
+river leaves. The canyon is filled back in: a plateau with only a faint print of where
+the river and its side streams ran, and the river already lying along its course.
+
+Press Q. The river runs from the south-east corner to the west edge and pours off it.
+The water going over the edge cuts a notch there. A gorge works its way upstream from
+the notch, and its walls fall back in steps of cliff and slope. Press V for rain: lakes
+fill, the rivers swell, and the runoff cuts branching side canyons.
 
 | Key | What it does |
 |---|---|
 | Q | Start or stop |
-| E | Reset: the plateau again, dry, the clock back to 0, stopped |
+| E | Reset: the plateau again, the clock back to 0, the rain off, stopped |
 | V | Rain on / off. While it is on, rain falls everywhere and nothing dries. While it is off, still water dries up at the same rate. |
 | B | Switch the ground between its rock colours and the colours of the estimated rock layers (see [layer-notes.md](layer-notes.md)) |
 | Left / Right arrow | Slower / faster, from 1 to 1,200 steps a second |
 
 The panel in the top right shows the time in millions of years, the speed, and whether
-it is a wet period. About 5 million years, 50,000 steps, gives a canyon about 1,100 m
-deep. At the top speed that takes under a minute. The map in the lower right changes as
-the ground is cut. You fly as usual whether the simulation is running or stopped.
+it is raining. At the top speed a million years on the clock takes about 8 seconds, and
+a clear gorge takes a few minutes. The map in the lower right changes as the ground is
+cut. You fly as usual whether the simulation is running or stopped.
 
 **This is for looking at, not for predicting.** These parts are invented or exaggerated:
 
 - **The clock.** Each step is called 100 years. The water really moves in half-second
-  steps, and the cutting is sped up to match.
-- **The plateau.** It is a smooth slope made by `tools/make_plateau.py`, not the real
-  land before the canyon.
-- **The river and the rain.** The river carries 40 times the water of the real
-  Colorado, and the rain is far heavier than real rain, so both show from the air.
+  steps, and the cutting rate was tuned by eye.
+- **The plateau and the river's course.** The plateau is a smooth slope made by
+  `tools/make_plateau.py`, not the real land before the canyon. The print of the real
+  canyon in it is why the river follows its real course.
+- **The river and the rain.** The river carries about three and a half times the water
+  of the real Colorado, and the rain is far heavier than real rain.
 - **The rock that is cut.** It vanishes. Nothing is carried downstream or laid down.
+- **How deep it goes.** Given long enough, the notch cuts down to sea level. The real
+  canyon floor here is at about 500 m.
 
-The rock is in level layers, the ones the colours show. Hard layers cut slowly and stand
-as cliffs; soft layers cut quickly and lie back as slopes. That is what gives the walls
-their steps.
+The rock is in six layers, estimated from how steep the real canyon's walls are at each
+depth. Hard layers cut slowly and stand as cliffs; soft layers cut quickly and lie back
+as slopes. That is what gives the walls their steps. The rock colours follow the same
+layers.
 
 To get the real canyon with one fall of rain instead, as on the `main` branch, open
-`scripts/main.gd`, load `gc_dem.bin` as `DEM_FILE`, and set `ERODE` to `false`.
+`scripts/main.gd`, load `gc_dem.bin` as `DEM_FILE`, and set `ERODE` to `false`. This
+has not been run on this branch since the erosion was reworked; use `main` for it.
 
 Water deeper than 0.2 m is drawn as a see-through surface; thinner water is not drawn.
 At the shore the surface stays flat and runs into the bank, so the shoreline is where
@@ -92,8 +102,10 @@ passes: first each sample updates the flow in its four pipes; then each sample a
 what flows in and out; then each sample's ground is cut. The cut grows with how fast
 the water moves and how steeply its surface slopes, and there is none below a
 threshold, so a thin sheet of rain on flat ground cuts nothing. The ground is never cut
-below its lowest neighbour, so water does not dig holes. After the cut, ground steeper
-than its rock layer can stand falls away.
+lower than a small step above its lowest neighbour, so water digs neither holes nor
+flat floors. After the cut, ground steeper than its rock layer can stand falls away.
+On the west edge, where water runs off the map, the edge is cut by the water leaving
+over it.
 
 ## layer-viz: the rock layers
 
@@ -178,5 +190,8 @@ south is +Z and up is +Y.
 | `tools/convert_dem.py` | The Python script that made the `.bin` files from the TIFFs |
 | `tools/make_plateau.py` | The Python script that made `dem/gc_plateau.bin`, the filled-in canyon |
 | `notes.md` | The prep notes and what was built in class |
+| `erosion-notes.md` | How the erosion was designed, what matched the real canyon and what did not |
+| `layer-notes.md` | How the rock layers were estimated, and how far to trust them |
+| `dem/gc_plateau.bin`, `dem/gc_river.bin` | The starting plateau and the river's course on it, made by `tools/make_plateau.py` |
 
 You do not need Python to run the flythrough; the `.bin` files are already here.

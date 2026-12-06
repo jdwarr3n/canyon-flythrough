@@ -155,9 +155,9 @@ details can change live.
 
 ## How it was built
 
-Built in four phases. Phase 0 was the prep on 2026-12-01. Phases 1 and 2 were built
+Built in five phases. Phase 0 was the prep on 2026-12-01. Phases 1 and 2 were built
 live in class on 2026-12-03, in about an hour, one prompt at a time. Phase 3 was built
-after class the same day. Everything here was run on the laptop; what was only checked
+after class the same day. Phase 4 was built two days later, on a branch. Everything here was run on the laptop; what was only checked
 in a screenshot is marked.
 
 ### Phase 0: collect the data
@@ -290,40 +290,28 @@ The constants to experiment with are at the top of the rain section in `scripts/
 `RAIN_METRES`, `TIME_STEP`, `FRICTION`, `EVAPORATION_METRES_PER_HOUR` and
 `SURFACE_METRES`.
 
-### Phase 4: erosion (on the `erosion` branch, not yet committed)
+### Phase 4: erosion and rock layers (the `erosion` branch, experimental)
 
-Added on 2026-12-05, two days after class. The canyon starts filled in and the water
-cuts it out again. It is for looking at, not for predicting.
+Built on 2026-12-05, two days after class, and kept on its own branch. `main` is
+unchanged.
 
-- **The start** is `dem/gc_plateau.bin`, made by `tools/make_plateau.py`: a smooth
-  slope from 2,000 m where the river enters (south-east) to 1,750 m where it leaves
-  (west), with a print of the real canyon at most 160 m deep, low bumps, every hollow
-  filled, and a notch at the way out cut down to the real river at 492 m.
-- **The water** is the Phase 3 virtual pipes, unchanged. A river of 20,000 m³/s comes
-  in at the source, and every 5,000 steps it rains for 1,000 steps, 0.25 m in all. The
-  edges of the map are now walls, except the notch.
-- **The cutting** is a third pass in `rain.glsl`. The cut is erodibility × rock
-  hardness × (stream power − threshold), where stream power is the flow through the
-  sample times the slope of the water surface. Depth counts only up to 10 m.
-- **No holes.** The ground is never cut below its lowest neighbour or below 492 m. So
-  the river bed always slopes down to the notch, and the cutting spreads upstream from
-  it. Before this rule, sloshing lakes dug pits up to 545 m deep.
-- **The walls.** Each rock layer has a steepest slope it can stand at. Ground steeper
-  than that drops by a quarter of the excess each step. Hard layers make cliffs and
-  soft ones slopes. The rock that is cut or falls is removed, not moved.
-- **The terrain and the minimap** now read the ground heights from the graphics card,
-  so both change as the ground is cut.
-- **The clock** calls each step 100 years. That is a label: the water moves in
-  half-second steps.
+The canyon starts filled in, as an invented plateau with the river already lying along
+its course. The Phase 3 water is unchanged, but now the flowing water cuts the ground,
+in a third pass of the compute shader. The west edge of the map is open, and the water
+pouring off it cuts a notch; a gorge works upstream from there, and the walls fall back
+at the angle their rock can stand at. The V key switches rain on and off, and the
+runoff cuts branching side canyons. It is for looking at, not for predicting.
 
-Measured on the laptop: 50,000 steps (5 Myr on the clock) take about 26 s when run
-flat out from the command line. After them the river bed slopes from 1,694 m near the
-source to 492 m at the notch, the deepest cut is 1,147 m, and 1.0 million of the 6
-million samples have been cut by more than 100 m.
+The rock is in six layers, estimated from how steep the real canyon's walls are at
+each depth. A second flythrough, layer-viz, shows those layers on the real canyon and
+peels them off one at a time.
 
-Tuning history: the first try rained 6 m in each wet period and cut 3 times faster,
-and the whole plateau washed away in 20,000 steps. With 1 m of rain the gorge filled
-into a lake 200 m deep. 0.25 m keeps the river a river.
+The detail is in two documents, so it is not repeated here:
+
+- [erosion-notes.md](erosion-notes.md): how the erosion was designed, the rules that
+  were tried and replaced, what matched the real canyon and what did not.
+- [layer-notes.md](layer-notes.md): how the layers were estimated and how far to trust
+  them.
 
 ### Planned but not done
 
@@ -437,6 +425,8 @@ flythrough is a desktop Godot project only.
   pushed after class (commit `bb952c1`). Phase 3, the rain, came after that and was
   pushed on 2026-12-03, together with a tidier layout: the scripts, shaders and scene
   moved into `scripts/`, `shaders/` and `scenes/`.
+- **The `erosion` branch,** pushed on 2026-12-05, holds Phase 4. It is experimental
+  and is not merged into `main`.
 - **These notes are in the repository on purpose.** They are the roughly 30 minutes of
   prep Joe did with Claude before the class, and the students can read them.
 
