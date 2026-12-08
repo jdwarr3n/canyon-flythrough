@@ -4,22 +4,26 @@ Fly a plane over the Grand Canyon. The terrain is the elevation data from COMP 6
 (Practice 5, Projects 12 and 13), drawn as a triangle mesh in the Godot game engine:
 3000 × 2000 samples, about 12 million triangles.
 
-**This is the `erosion` branch, which is experimental.** Here water cuts the ground
-while you fly, simulated on the graphics card, and there are three examples to run:
+It opens on the real canyon, to fly over. Press X and it rains; the water gathers into
+streams and runs off the map. There are three more examples, in which water cuts the
+ground while you fly, simulated on the graphics card:
 
 | Example | What happens |
 |---|---|
+| `real_canyon` | The real canyon. It starts dry; rain drains and cuts nothing. This is the one that runs first. |
 | `grand_canyon` | The canyon starts filled in, as a plateau, and a river and rain cut it out again |
 | `noise_plateau` | A river finds its own way across random bumpy ground with a slight tilt |
 | `mediterranean` | The Atlantic pours through a notch at Gibraltar and floods the dry Mediterranean |
 
-The `main` branch has the real canyon, with rain that drains but cuts nothing.
-[erosion-notes.md](erosion-notes.md) explains how the erosion was designed and what it
-gets wrong.
+The erosion is experimental. [erosion-notes.md](erosion-notes.md) explains how it was
+designed and what it gets wrong.
 
-It was built live in the last class meeting of Fall 2026 by prompting Claude.
-[notes.md](notes.md) has the prep notes (where the data comes from, the scale, the plan)
-and an account of what was built in class.
+The flythrough was built live in the last class meeting of Fall 2026 by prompting
+Claude; the water and the erosion came after. [notes.md](notes.md) has the prep notes
+(where the data comes from, the scale, the plan) and an account of what was built in
+class. Three tags mark the class versions: `class-start` is the data and notes the
+class began with, `class-end` is the flythrough as pushed during class, and
+`class-cleaned` is that tidied up afterwards.
 
 ## Run it
 
@@ -37,8 +41,8 @@ ground first. You can fly while it builds.
 
 Each example is a file of settings in `examples/`: which map it loads and what happens
 on it. **F5 runs the one named by `EXAMPLE` at the top of `scripts/main.gd`**, which is
-now `mediterranean`. Change that name to `grand_canyon` or `noise_plateau` to run
-another. From a terminal you can name it without editing anything:
+`real_canyon`. Change that name to `grand_canyon`, `noise_plateau` or `mediterranean`
+to run another. From a terminal you can name it without editing anything:
 
     godot --path . -- --example=grand_canyon
 
@@ -63,6 +67,18 @@ The panel at the bottom shows your speed, your altitude above sea level and your
 heading. The map in the lower right shows where you are; north is at the top.
 
 There is no gravity and nothing stops you from flying through the ground.
+
+## The real canyon example
+
+The real Grand Canyon, dry, with the erosion off. You start at rest above the south
+rim near the middle of the map, looking east along the canyon. Fly around.
+
+Press Q to start the simulation and X for rain. The rain gathers into streams, runs
+down the side canyons into the river, and leaves over the edges of the map. Switch the
+rain off and the still water dries up. The clock shows days of the water's own time.
+
+Z switches erosion on, and the water then cuts the real canyon further, by the rules
+of the Grand Canyon example below. This has not been tried.
 
 ## The Grand Canyon example
 
@@ -108,11 +124,6 @@ The rock is in six layers, estimated from how steep the real canyon's walls are 
 depth. Hard layers cut slowly and stand as cliffs; soft layers cut quickly and lie back
 as slopes. That is what gives the walls their steps. The rock colours follow the same
 layers.
-
-To fly over the real canyon instead, with rain that drains and cuts nothing, copy
-`examples/grand_canyon.cfg`, and in the copy load `gc_dem.bin` as `dem_file`, set
-`river_file` to `""` and `river_flow` to `0.0`, and set `erode` to `false`. It starts
-dry: press X for rain. This has not been tried.
 
 Water deeper than 0.2 m is drawn as a see-through surface; thinner water is not drawn.
 At the shore the surface stays flat and runs into the bank, so the shoreline is where
@@ -226,7 +237,7 @@ Settings in an example file, such as `examples/grand_canyon.cfg`:
 | Where the river comes in, and how much water it brings | `river_source`, `river_flow` |
 | How hard it rains while the rain is on, and how fast still water dries while it is off | `rain_mm_per_step` |
 | How fast water cuts, and the weakest flow that cuts | `erodibility`, `cut_threshold` |
-| Whether water runs off the west edge | `west_edge_open` |
+| Which edges water runs off: `"none"`, `"west"` or `"all"` | `open_edges` |
 | How much of the west side is ocean, held at sea level | `ocean_cols` |
 | How long one step is, in simulated seconds | `time_step` |
 | Whether the clock shows days or millions of years | `clock_in_days` |

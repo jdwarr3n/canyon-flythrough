@@ -32,6 +32,12 @@ layout(rgba32f, set = 0, binding = 2) uniform restrict image2D flow;
 // The rock layers estimated from the real canyon (see layer-notes.md): six surfaces,
 // as heights in Godot units, on a coarse grid. The top of the rock and the first three
 // boundaries are in one texture; the last two boundaries are in the other.
+// The held samples. A held sample keeps the depth of water it starts with, and the
+// flow out of it through each pipe is fixed at the value here, in cubic Godot units a
+// second, in the same order as the flow image. Water that flows into it is gone. So
+// it is a source, if its flows are above zero, and a sink for whatever its
+// neighbours send it. In a sample that is not held, the first value is below zero.
+layout(rgba16f, set = 0, binding = 5) uniform restrict readonly image2D held;
 layout(set = 0, binding = 3) uniform sampler2D layers_upper;
 layout(set = 0, binding = 4) uniform sampler2D layers_lower;
 
@@ -53,7 +59,7 @@ layout(push_constant, std430) uniform Params {
 	float sample_metres;    // metres on the ground from one sample to the next
 	float one_rock_slope;   // above 0: all the rock is one kind, and this is the steepest slope it stands at
 	int ocean_cols;         // the samples in this many columns from the west edge are ocean, held at sea level
-	int open_west;          // 1: water runs off the west edge of the map. 0: it is a wall like the others
+	int open_edges;         // the edges water runs off: 0 none, 1 the west edge, 2 all four. The others are walls
 } p;
 
 // Sea level, in Godot units: the height the ocean columns are held at.
@@ -96,6 +102,10 @@ float flowing_in_from(ivec2 there, int pipe_back) {
 	if (pipe_back == 1) return theirs.y;
 	if (pipe_back == 2) return theirs.z;
 	return theirs.w;
+}
+
+bool is_held(ivec2 at) {
+	return imageLoad(held, at).x >= 0.0;
 }
 
 bool on_edge(ivec2 at) {
@@ -151,8 +161,8 @@ void erode(ivec2 here) {
 	// on the west edge do. Pass 1 cuts them by the water leaving over them, which
 	// makes the notch where the river leaves; here their walls fall back like any
 	// others, so the notch widens. Nothing is cut below the base level.
-	bool west_edge = p.open_west != 0 && here.x == 0 && here.y > 0 && here.y < p.size.y - 1;
-	if (on_edge(here) && !west_edge) {
+	bool west_edge = p.open_edges != 0 && here.x == 0 && here.y > 0 && here.y < p.size.y - 1;
+	if ((on_edge(here) && !west_edge) || is_held(here)) {
 		return;
 	}
 	float height = imageLoad(ground, here).r;
@@ -215,6 +225,14 @@ void main() {
 		return;
 	}
 
+	if (p.pass < 2 && is_held(here)) {
+		// A held sample: its flows are the fixed ones, and its depth is left alone.
+		if (p.pass == 0) {
+			imageStore(flow, here, imageLoad(held, here));
+		}
+		return;
+	}
+
 	if (p.pass == 0) {
 		// Speed up or slow down the flow in each pipe, pushed by the difference in
 		// water surface height. A pipe never flows backwards: the neighbour's own
@@ -258,11 +276,12 @@ void main() {
 			from_north - out_flow.z + out_flow.w - from_south);
 		float speed = length(passing) / max(depth, 1e-6) * p.metres_per_unit;   // metres a second
 		depth -= p.evaporation * (1.0 - smoothstep(STILL_SPEED, MOVING_SPEED, speed));
-		// The west edge of the map is open: water that reaches it runs off, as if the
-		// land carried on downhill beyond. The other edges are walls, unless their
-		// ground is down at the base level.
+		// Water that reaches an open edge of the map runs off, as if the land carried
+		// on downhill beyond. The other edges are walls, unless their ground is down
+		// at the base level.
 		float height = imageLoad(ground, here).r;
-		bool way_out = (p.open_west != 0 && here.x == 0) || (on_edge(here) && height <= p.base_level);
+		bool way_out = (p.open_edges != 0 && here.x == 0) || (p.open_edges == 2 && on_edge(here))
+			|| (on_edge(here) && height <= p.base_level);
 		// The ocean: its samples always hold water up to sea level, however much
 		// runs out of them. It is an endless supply.
 		if (here.x < p.ocean_cols && height < SEA_LEVEL) {

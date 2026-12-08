@@ -1,0 +1,6 @@
+# The source of the river in the real canyon: where the Colorado comes in, near the
+# south-east corner of the map. The channel is two samples wide here and runs north.
+# Each line: column, row, depth of water held there (m), then the fixed flow out of
+# the sample to the west, east, north and south (cubic metres a second).
+2829 1950 6.6 0 0 2000 0
+2830 1950 6.6 0 0 2000 0

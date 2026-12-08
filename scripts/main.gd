@@ -8,7 +8,7 @@ extends Node3D
 ## Each example is a file of settings in examples/: its map and what happens on it.
 ## EXAMPLE names the one that runs. To run another without editing this file:
 ##     godot --path . -- --example=grand_canyon
-const EXAMPLE := "mediterranean"
+const EXAMPLE := "real_canyon"
 
 ## The terrain is built in square tiles this many samples on a side, one tile per
 ## frame, so it appears piece by piece. 250 keeps a tile under 65,536 vertices.
@@ -18,8 +18,8 @@ const TILE := 250
 ## heading shown here; load_example reads them into these variables.
 const SETTINGS := {
 	"map": ["dem_file", "layers_file", "sample_metres", "file_step_metres", "file_datum_metres", "exaggeration"],
-	"water": ["time_step", "ocean_cols", "west_edge_open", "river_source", "river_flow", "river_file",
-		"rain_mm_per_step"],
+	"water": ["time_step", "ocean_cols", "open_edges", "river_source", "river_flow", "river_file",
+		"water_file", "held_file", "rain_mm_per_step"],
 	"erosion": ["erode", "erodibility", "cut_threshold", "most_cut_metres", "base_level_metres", "one_rock_slope"],
 	"clock": ["clock_in_days", "years_per_step"],
 	"camera": ["camera_target"],
@@ -49,9 +49,9 @@ var time_step := 0.5
 ## level holds water up to sea level, at the start and for good, however much runs
 ## out of it. 0 is no ocean.
 var ocean_cols := 0
-## True: water runs off the west edge of the map, and cuts a notch where it leaves.
-## False: the west edge is a wall, like the other three.
-var west_edge_open := true
+## Which edges of the map water runs off: "none", "west" or "all". The others are
+## walls. While the cutting is on, the water leaving over an open edge cuts it.
+var open_edges := "west"
 ## Where a river comes in (column, row), and how much water it brings, in cubic
 ## metres a second. 0 is no river.
 var river_source := Vector2i.ZERO
@@ -60,6 +60,18 @@ var river_flow := 0.0
 ## SEED_METRES deep, so the river is in place from the first step. With no file ("")
 ## the map starts dry but for the ocean.
 var river_file := ""
+## A file of the water at the start: its depth on every sample, as saved from an
+## earlier run with --save-water (see save_water). With no file ("") there is none.
+## The ocean and the river's course, if the example has them, are added on top.
+var water_file := ""
+## A file listing the held samples: the sources and sinks. A held sample keeps one
+## depth of water for good, and the flow out of it to each of its four neighbours is
+## fixed. Water flowing into it is gone. A river's source is a few held samples with
+## flows pointing downstream that add up to the river's flow; a sink is a held sample
+## with no flows out. With no file ("") there are none. The file is text, one sample
+## to a line: its column, its row, its depth of water in metres, and its flows to the
+## west, east, north and south in cubic metres a second. A line starting with # is a note.
+var held_file := ""
 ## The rain, which X switches on and off. While it is on, this many millimetres of
 ## depth fall on every sample each step, and nothing dries. While it is off, still
 ## water dries up at the same rate, so what N steps of rain put on flat ground is gone
@@ -118,6 +130,7 @@ func _ready() -> void:
 	var start := Time.get_ticks_msec()
 	load_example()
 	load_heights(dem_file)
+	load_held()
 	load_layers()
 	print("%d x %d samples loaded in %d ms" % [cols, rows, Time.get_ticks_msec() - start])
 	RenderingServer.call_on_render_thread(setup_rain)
@@ -150,6 +163,7 @@ func load_example() -> void:
 			assert(typeof(value) == typeof(get(setting)),
 				"%s: %s should be written like %s" % [path, setting, var_to_str(get(setting))])
 			set(setting, value)
+	assert(open_edges in ["none", "west", "all"], path + ": open_edges should be none, west or all")
 	eroding = erode
 	for section in file.get_sections():
 		for setting in file.get_section_keys(section):
@@ -171,6 +185,7 @@ func build_terrain() -> void:
 	water_material.shader = preload("res://shaders/water.gdshader")
 	water_material.set_shader_parameter("depth", water_texture)
 	water_material.set_shader_parameter("ground", ground_texture)
+	water_material.set_shader_parameter("held", held_texture)
 	water_material.set_shader_parameter("surface_metres", SURFACE_METRES)
 	water_material.set_shader_parameter("metres_per_unit", sample_metres / exaggeration)
 
@@ -266,7 +281,7 @@ const CULL_MARGIN := 300.0
 ## The fraction of the flow lost to friction each step, so waves die down.
 const FRICTION := 0.005
 ## Water deeper than this is drawn as a surface; thinner water is not drawn at all.
-const SURFACE_METRES := 0.2
+const SURFACE_METRES := 0.01
 ## The speeds the Left and Right arrows step through, in steps per second.
 const SPEEDS: Array[int] = [1, 2, 5, 10, 30, 60, 120, 300, 600, 1200, 3000]
 ## No more than this many steps in one frame, so the picture keeps moving.
@@ -276,6 +291,8 @@ var rd: RenderingDevice
 var ground_rd: RID
 var water_rd: RID
 var flow_rd: RID
+var held_rd: RID
+var held: Array[PackedFloat64Array] = []   # the lines of held_file: column, row, depth, four flows
 var rain_shader: RID
 var rain_pipeline: RID
 var rain_uniforms: RID
@@ -283,6 +300,7 @@ var layers_upper_rd: RID   # the rock layers, for rain.glsl to read
 var layers_lower_rd: RID
 var layers_sampler: RID
 var water_texture := Texture2DRD.new()   # the water depths, for water.gdshader to read
+var held_texture := Texture2DRD.new()    # the held samples, for water.gdshader to mark the sources
 var ground_texture := Texture2DRD.new()  # the ground heights, for water.gdshader to read
 
 var running := false   # the water starts stopped; Q starts and stops it
@@ -304,6 +322,7 @@ func setup_rain() -> void:
 	ground_rd = make_image(RenderingDevice.DATA_FORMAT_R32_SFLOAT, heights.to_byte_array())
 	water_rd = make_image(RenderingDevice.DATA_FORMAT_R32_SFLOAT, first_water())
 	flow_rd = make_image(RenderingDevice.DATA_FORMAT_R32G32B32A32_SFLOAT, PackedByteArray())
+	held_rd = make_image(RenderingDevice.DATA_FORMAT_R16G16B16A16_SFLOAT, held_flows())
 	var uniforms: Array[RDUniform] = []
 	for rid in [ground_rd, water_rd, flow_rd]:
 		var uniform := RDUniform.new()
@@ -325,9 +344,15 @@ func setup_rain() -> void:
 		uniform.add_id(layers_sampler)
 		uniform.add_id(rid)
 		uniforms.append(uniform)
+	var held_uniform := RDUniform.new()
+	held_uniform.uniform_type = RenderingDevice.UNIFORM_TYPE_IMAGE
+	held_uniform.binding = uniforms.size()
+	held_uniform.add_id(held_rd)
+	uniforms.append(held_uniform)
 	rain_uniforms = rd.uniform_set_create(uniforms, rain_shader, 0)
 	rd.texture_clear(flow_rd, Color(0, 0, 0, 0), 0, 1, 0, 1)
 	water_texture.set_deferred("texture_rd_rid", water_rd)
+	held_texture.set_deferred("texture_rd_rid", held_rd)
 	ground_texture.set_deferred("texture_rd_rid", ground_rd)
 
 
@@ -358,17 +383,24 @@ func make_image(format: int, data: PackedByteArray) -> RID:
 	return rd.texture_create(texture_format, RDTextureView.new(), contents)
 
 
-## The water at the start, in Godot units: the ocean full, water along the river's
-## course if the example has one, and none anywhere else.
+## The water at the start, in Godot units: the depths saved in water_file, if the
+## example has one; the ocean full; and water along the river's course, if it has one.
 func first_water() -> PackedByteArray:
 	var depths := PackedFloat32Array()
 	depths.resize(cols * rows)
+	if not water_file.is_empty():
+		var saved := FileAccess.open_compressed(water_file, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+		assert(saved != null, "cannot read " + water_file)
+		assert(saved.get_32() == cols and saved.get_32() == rows, water_file + " is not the size of the map")
+		var metres := saved.get_buffer(cols * rows * 4).to_float32_array()
+		for i in cols * rows:
+			depths[i] = metres[i] / sample_metres * exaggeration
 	# The ocean starts full.
 	for row in rows:
 		for col in mini(ocean_cols, cols):
 			depths[row * cols + col] = maxf(0.0, -heights[row * cols + col])
 	if river_file.is_empty():
-		return depths.to_byte_array()
+		return with_held_depths(depths).to_byte_array()
 	var file := FileAccess.open(river_file, FileAccess.READ)
 	for n in file.get_32():
 		var col := file.get_16()
@@ -376,7 +408,50 @@ func first_water() -> PackedByteArray:
 		for r in range(maxi(row - SEED_HALF_WIDTH, 1), mini(row + SEED_HALF_WIDTH, rows - 2) + 1):
 			for c in range(maxi(col - SEED_HALF_WIDTH, 1), mini(col + SEED_HALF_WIDTH, cols - 2) + 1):
 				depths[r * cols + c] = SEED_METRES / sample_metres * exaggeration
-	return depths.to_byte_array()
+	return with_held_depths(depths).to_byte_array()
+
+
+## Gives each held sample its depth of water, which it keeps for good.
+func with_held_depths(depths: PackedFloat32Array) -> PackedFloat32Array:
+	for sample in held:
+		depths[int(sample[1]) * cols + int(sample[0])] = sample[2] / sample_metres * exaggeration
+	return depths
+
+
+## Reads held_file into held.
+func load_held() -> void:
+	if held_file.is_empty():
+		return
+	var file := FileAccess.open(held_file, FileAccess.READ)
+	assert(file != null, "cannot read " + held_file)
+	while not file.eof_reached():
+		var line := file.get_line().strip_edges()
+		if line.is_empty() or line.begins_with("#"):
+			continue
+		var numbers := line.split_floats(" ", false)
+		assert(numbers.size() == 7, "%s: a line needs 7 numbers: %s" % [held_file, line])
+		assert(numbers[0] >= 0 and numbers[0] < cols and numbers[1] >= 0 and numbers[1] < rows,
+			"%s: this sample is off the map: %s" % [held_file, line])
+		held.append(numbers)
+
+
+## The held image for rain.glsl: for every sample, four half-size floats. In a held
+## sample they are its fixed flows, in cubic Godot units a second; in any other the
+## first is -1.
+func held_flows() -> PackedByteArray:
+	var bytes := PackedByteArray()
+	bytes.resize(8)
+	bytes.encode_half(0, -1.0)
+	while bytes.size() < cols * rows * 8:
+		bytes.append_array(bytes.duplicate())
+	bytes.resize(cols * rows * 8)
+	# A cubic Godot unit is a sample square and a unit of height tall.
+	var per_cubic_metre := exaggeration / (sample_metres * sample_metres * sample_metres)
+	for sample in held:
+		var at := (int(sample[1]) * cols + int(sample[0])) * 8
+		for pipe in 4:
+			bytes.encode_half(at + pipe * 2, sample[3 + pipe] * per_cubic_metre)
+	return bytes
 
 
 ## Runs on the render thread: moves the water the given number of steps, with rain
@@ -402,14 +477,14 @@ func run_rain_steps(count: int, rain_falls: bool, cutting: bool) -> void:
 	params.encode_float(44, erodibility if cutting else 0.0)
 	params.encode_float(48, cut_threshold)
 	params.encode_float(52, most_cut_metres * units)
-	# Water runs off the west edge of the map, if it is open, and off any other edge
-	# sample down at the base level.
+	# Water runs off the open edges of the map, and off any other edge sample down at
+	# the base level.
 	params.encode_float(56, base_level_metres * units + 0.001)
 	params.encode_float(60, sample_metres / exaggeration)
 	params.encode_float(64, sample_metres)
 	params.encode_float(68, one_rock_slope)
 	params.encode_s32(72, ocean_cols)
-	params.encode_s32(76, 1 if west_edge_open else 0)
+	params.encode_s32(76, ["none", "west", "all"].find(open_edges))
 	# The third pass is the cutting, and the walls falling back.
 	var passes := 3 if cutting else 2
 	var list := rd.compute_list_begin()
@@ -427,12 +502,13 @@ func run_rain_steps(count: int, rain_falls: bool, cutting: bool) -> void:
 ## Frees what setup_rain put on the graphics card, when the program closes.
 func _exit_tree() -> void:
 	water_texture.texture_rd_rid = RID()
+	held_texture.texture_rd_rid = RID()
 	ground_texture.texture_rd_rid = RID()
 	RenderingServer.call_on_render_thread(free_rain)
 
 
 func free_rain() -> void:
-	for rid in [rain_uniforms, rain_pipeline, ground_rd, water_rd, flow_rd,
+	for rid in [rain_uniforms, rain_pipeline, ground_rd, water_rd, flow_rd, held_rd,
 			layers_upper_rd, layers_lower_rd, layers_sampler, rain_shader]:
 		if rid.is_valid():
 			rd.free_rid(rid)
@@ -723,9 +799,43 @@ func probe() -> void:
 			col, ground[i] * metres, heights[i] * metres, water[i] * metres])
 
 
+## Runs on the render thread: prints how much water is on the map, in cubic kilometres.
+func report_water() -> void:
+	var water := rd.texture_get_data(water_rd, 0).to_float32_array()
+	var total := 0.0
+	for depth in water:
+		total += depth
+	var cubic_metres := total * sample_metres / exaggeration * sample_metres * sample_metres
+	print("step %d: %.4f cubic km of water on the map" % [rain_step, cubic_metres / 1e9])
+
+
+## Runs on the render thread: writes the depth of the water on every sample to a
+## file, for an example to start from as its water_file. The layout: the number of
+## columns and of rows (4 bytes each), then the depths in metres, row by row from the
+## north edge (4-byte floats). The whole file is compressed, as most of it is zeros.
+func save_water(path: String) -> void:
+	var water := rd.texture_get_data(water_rd, 0).to_float32_array()
+	var metres := sample_metres / exaggeration
+	for i in water.size():
+		water[i] *= metres
+	var file := FileAccess.open_compressed(path, FileAccess.WRITE, FileAccess.COMPRESSION_ZSTD)
+	assert(file != null, "cannot write " + path)
+	file.store_32(cols)
+	file.store_32(rows)
+	file.store_buffer(water.to_byte_array())
+	file.close()
+	print("water saved to ", path)
+
+
 ## For checking the picture from the command line: godot --path . -- --shot
 ## With --steps=20000 as well, it runs that many steps first.
+## With --save-water=res://dems/somewhere/water.bin as well, it then saves the water
+## as it is, and while running it prints how much water there is every 20,000 steps,
+## to show when a river has settled.
 func save_screenshot() -> void:
+	var saving_water := false
+	for argument in OS.get_cmdline_user_args():
+		saving_water = saving_water or argument.begins_with("--save-water=")
 	for argument in OS.get_cmdline_user_args():
 		if argument.begins_with("--steps="):
 			var wanted := int(argument.trim_prefix("--steps="))
@@ -734,6 +844,11 @@ func save_screenshot() -> void:
 				RenderingServer.call_on_render_thread(run_rain_steps.bind(count, raining, eroding))
 				rain_step += count
 				await get_tree().process_frame
+				if saving_water and rain_step % 20000 == 0:
+					RenderingServer.call_on_render_thread(report_water)
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--save-water="):
+			RenderingServer.call_on_render_thread(save_water.bind(argument.trim_prefix("--save-water=")))
 	if "--probe" in OS.get_cmdline_user_args():
 		RenderingServer.call_on_render_thread(probe)
 	for n in 10:

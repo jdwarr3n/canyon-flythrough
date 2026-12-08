@@ -14,6 +14,9 @@ render_mode cull_disabled;
 
 uniform sampler2D depth : filter_nearest, repeat_disable;    // water depth, in Godot units
 uniform sampler2D ground : filter_nearest, repeat_disable;   // ground height, in Godot units
+// The held samples (see rain.glsl): four fixed flows out of each, or a first value
+// below zero in a sample that is not held. A source is a held sample with a flow.
+uniform sampler2D held : filter_nearest, repeat_disable;
 uniform float metres_per_unit = 30.0;
 uniform float surface_metres = 1.0;
 
@@ -76,4 +79,12 @@ void fragment() {
 	ALPHA = mix(0.55, 0.9, deep);
 	ROUGHNESS = 0.1;
 	SPECULAR = 0.6;
+	// A source is marked: the water around it is bright yellow and glows, so it
+	// shows where the water comes from.
+	vec4 flows = texelFetch(held, ivec2(round(sample_position)), 0);
+	if (flows.x >= 0.0 && flows.x + flows.y + flows.z + flows.w > 0.0) {
+		ALBEDO = vec3(1.0, 0.85, 0.1);
+		EMISSION = vec3(1.0, 0.85, 0.1);
+		ALPHA = 1.0;
+	}
 }
