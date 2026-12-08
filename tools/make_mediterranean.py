@@ -30,6 +30,21 @@ It also writes dems/mediterranean/mediterranean_layers.bin: rock layers for this
 of gc_layers.bin (see fit_layers.py). They are level, LAYER_METRES thick, and one of
 the boundaries between them is sea level.
 
+It also writes the Atlantic, which is where the flood comes from:
+
+  - dems/mediterranean/atlantic_source.txt: a line of held samples (see held_file in
+    main.gd) running north to south across the approach to the strait, SOURCE_KM west
+    of the crest of the land bridge. Each is held full to sea level and sends water
+    east. Together they send SOURCE_FLOW, shared out by depth. That is the most the
+    flood can carry; while the notch takes less, the rest flows back into the line
+    and is gone.
+  - dems/mediterranean/atlantic_water.raw: the water at the start, with the Atlantic
+    full to sea level and the Mediterranean dry. It is not compressed. To turn it
+    into the atlantic_water.bin that the example loads, name the .raw file as the
+    example's water_file and run, from the repository folder:
+        godot --path . -- --shot --example=mediterranean_flood --save-water=res://dems/mediterranean/atlantic_water.bin
+    Then name the .bin file as the water_file again and delete the .raw file.
+
 The ETOPO1 data is downloaded on the first run and kept in dems/mediterranean/etopo/.
 
 Run from the repository folder:  python tools/make_mediterranean.py
@@ -67,6 +82,8 @@ SILL_FALL_PER_KM = 20.0        # how fast the ridge falls away east and west of 
 WALL_BOX = (26.1, 26.8, 40.0, 40.5)   # the Dardanelles: west, east, south, north
 WALL_METRES = 50.0
 LAYER_METRES = 2000.0          # the thickness of each rock layer
+SOURCE_KM = 22.0               # how far west of the crest the line of source samples is
+SOURCE_FLOW = 340e6            # what the line sends east in all, in cubic metres a second
 
 if not SOURCE.exists():
     SOURCE.parent.mkdir(exist_ok=True)
@@ -127,6 +144,33 @@ with open(DEM / "mediterranean_layers.bin", "wb") as f:
     for surface in surfaces:
         f.write(np.full((2, 2), surface, dtype="<f4").tobytes())
 print("mediterranean_layers.bin: boundaries at", ", ".join(f"{s:.0f}" for s in surfaces[1:]), "m")
+
+# The Atlantic at the start: every sample below sea level that the sea reaches from
+# the west edge without crossing the crest of the land bridge, full to sea level.
+west_of_crest = np.ones((ROWS, COLS), dtype=bool)
+west_of_crest[np.ix_(in_strait, np.arange(COLS) >= crest_col)] = False
+seas, _ = ndimage.label((metres < 0.0) & west_of_crest)
+atlantic = np.isin(seas, np.unique(seas[:, 0][seas[:, 0] > 0]))
+water = np.where(atlantic, -metres, 0.0).astype("<f4")
+with open(DEM / "atlantic_water.raw", "wb") as f:
+    f.write(struct.pack("<II", COLS, ROWS))
+    f.write(water.tobytes())
+print(f"atlantic_water.raw: {water.sum() * (sample_km * 1000) ** 2 / 1e9:.0f} cubic km of water")
+
+# The line of source samples: the Atlantic's samples in one column, through the strait.
+source_col = crest_col - int(round(SOURCE_KM / sample_km))
+source_rows = [row for row in strait_rows if atlantic[row, source_col]]
+depths = np.array([-metres[row, source_col] for row in source_rows])
+with open(DEM / "atlantic_source.txt", "w") as f:
+    print("# The source of the flood: a line of held samples across the approach to the", file=f)
+    print("# Strait of Gibraltar, made by tools/make_mediterranean.py. Each is held full to sea", file=f)
+    print(f"# level and sends water east; together they send {SOURCE_FLOW:.0f} cubic metres a second.", file=f)
+    print("# Each line: column, row, depth of water held there (m), then the fixed flow out of", file=f)
+    print("# the sample to the west, east, north and south (cubic metres a second).", file=f)
+    for row, depth in zip(source_rows, depths):
+        print(f"{source_col} {row} {depth:.1f} 0 {SOURCE_FLOW * depth / depths.sum():.0f} 0 0", file=f)
+print(f"atlantic_source.txt: {len(source_rows)} samples in column {source_col}, rows {source_rows[0]} to "
+      f"{source_rows[-1]}, {depths.min():.0f} to {depths.max():.0f} m deep")
 
 if len(sys.argv) > 1:
     import matplotlib

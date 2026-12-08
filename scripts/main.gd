@@ -7,8 +7,8 @@ extends Node3D
 ##
 ## Each example is a file of settings in examples/: its map and what happens on it.
 ## EXAMPLE names the one that runs. To run another without editing this file:
-##     godot --path . -- --example=grand_canyon
-const EXAMPLE := "real_canyon"
+##     godot --path . -- --example=carve_a_canyon
+const EXAMPLE := "grand_canyon"
 
 ## The terrain is built in square tiles this many samples on a side, one tile per
 ## frame, so it appears piece by piece. 250 keeps a tile under 65,536 vertices.
@@ -18,11 +18,11 @@ const TILE := 250
 ## heading shown here; load_example reads them into these variables.
 const SETTINGS := {
 	"map": ["dem_file", "layers_file", "sample_metres", "file_step_metres", "file_datum_metres", "exaggeration"],
-	"water": ["time_step", "ocean_cols", "open_edges", "river_source", "river_flow", "river_file",
-		"water_file", "held_file", "rain_mm_per_step"],
+	"water": ["time_step", "open_edges",
+		"water_file", "held_file", "rain_mm_per_step", "surface_metres"],
 	"erosion": ["erode", "erodibility", "cut_threshold", "most_cut_metres", "base_level_metres", "one_rock_slope"],
 	"clock": ["clock_in_days", "years_per_step"],
-	"camera": ["camera_target"],
+	"camera": ["camera_from", "camera_target"],
 }
 
 # --- map ---
@@ -45,24 +45,11 @@ var exaggeration := 1.0
 ## Seconds of simulated time in one step. Waves cross a sample in about
 ## sqrt(sample_metres / 9.81) seconds, and a step must be well under that.
 var time_step := 0.5
-## The ocean: every sample in this many columns from the west edge that is below sea
-## level holds water up to sea level, at the start and for good, however much runs
-## out of it. 0 is no ocean.
-var ocean_cols := 0
 ## Which edges of the map water runs off: "none", "west" or "all". The others are
 ## walls. While the cutting is on, the water leaving over an open edge cuts it.
 var open_edges := "west"
-## Where a river comes in (column, row), and how much water it brings, in cubic
-## metres a second. 0 is no river.
-var river_source := Vector2i.ZERO
-var river_flow := 0.0
-## A file of the river's course. The simulation starts with water lying along it,
-## SEED_METRES deep, so the river is in place from the first step. With no file ("")
-## the map starts dry but for the ocean.
-var river_file := ""
 ## A file of the water at the start: its depth on every sample, as saved from an
-## earlier run with --save-water (see save_water). With no file ("") there is none.
-## The ocean and the river's course, if the example has them, are added on top.
+## earlier run with --save-water (see save_water). With no file ("") the map starts dry.
 var water_file := ""
 ## A file listing the held samples: the sources and sinks. A held sample keeps one
 ## depth of water for good, and the flow out of it to each of its four neighbours is
@@ -78,6 +65,10 @@ var held_file := ""
 ## after N dry steps. Moving water never dries (see rain.glsl). 0 is no rain and no
 ## drying.
 var rain_mm_per_step := 0.0
+## Water deeper than this, in metres, is drawn as a surface; thinner water is not
+## drawn at all, here or on the minimap. Small, and thin runs of a river show, but so
+## does every film of rain, and the water's edge follows the banks instead of lying flat.
+var surface_metres := 0.2
 
 # --- erosion ---
 ## Whether the flowing water cuts the ground at the start. Z switches the cutting on
@@ -104,8 +95,10 @@ var clock_in_days := false
 var years_per_step := 100.0
 
 # --- camera ---
-## The sample (column, row) the plane starts out looking at, from 100 samples to its west.
+## The sample (column, row) the plane starts out looking at.
 var camera_target := Vector2i.ZERO
+## The sample (column, row) the plane starts above. It may be off the map.
+var camera_from := Vector2i.ZERO
 
 var cols := 0
 var rows := 0
@@ -186,7 +179,7 @@ func build_terrain() -> void:
 	water_material.set_shader_parameter("depth", water_texture)
 	water_material.set_shader_parameter("ground", ground_texture)
 	water_material.set_shader_parameter("held", held_texture)
-	water_material.set_shader_parameter("surface_metres", SURFACE_METRES)
+	water_material.set_shader_parameter("surface_metres", surface_metres)
 	water_material.set_shader_parameter("metres_per_unit", sample_metres / exaggeration)
 
 	var corners: Array[Vector2i] = []
@@ -271,17 +264,11 @@ func load_heights(path: String) -> void:
 ## on the graphics card, and rain.glsl moves the water downhill one step at a time.
 ## While the cutting is on, the flowing water also cuts the ground.
 
-## The depth of the water laid along the river's course at the start, in metres, and
-## how many samples either side of the course it covers.
-const SEED_METRES := 8.0
-const SEED_HALF_WIDTH := 1
 ## The meshes are drawn this far outside their first shape, in Godot units, because
 ## the ground sinks and the water rises after they are made.
 const CULL_MARGIN := 300.0
 ## The fraction of the flow lost to friction each step, so waves die down.
 const FRICTION := 0.005
-## Water deeper than this is drawn as a surface; thinner water is not drawn at all.
-const SURFACE_METRES := 0.01
 ## The speeds the Left and Right arrows step through, in steps per second.
 const SPEEDS: Array[int] = [1, 2, 5, 10, 30, 60, 120, 300, 600, 1200, 3000]
 ## No more than this many steps in one frame, so the picture keeps moving.
@@ -384,30 +371,19 @@ func make_image(format: int, data: PackedByteArray) -> RID:
 
 
 ## The water at the start, in Godot units: the depths saved in water_file, if the
-## example has one; the ocean full; and water along the river's course, if it has one.
+## example has one, and the depth each held sample is held at.
 func first_water() -> PackedByteArray:
 	var depths := PackedFloat32Array()
 	depths.resize(cols * rows)
 	if not water_file.is_empty():
 		var saved := FileAccess.open_compressed(water_file, FileAccess.READ, FileAccess.COMPRESSION_ZSTD)
+		if saved == null:
+			saved = FileAccess.open(water_file, FileAccess.READ)   # one that is not compressed
 		assert(saved != null, "cannot read " + water_file)
 		assert(saved.get_32() == cols and saved.get_32() == rows, water_file + " is not the size of the map")
 		var metres := saved.get_buffer(cols * rows * 4).to_float32_array()
 		for i in cols * rows:
 			depths[i] = metres[i] / sample_metres * exaggeration
-	# The ocean starts full.
-	for row in rows:
-		for col in mini(ocean_cols, cols):
-			depths[row * cols + col] = maxf(0.0, -heights[row * cols + col])
-	if river_file.is_empty():
-		return with_held_depths(depths).to_byte_array()
-	var file := FileAccess.open(river_file, FileAccess.READ)
-	for n in file.get_32():
-		var col := file.get_16()
-		var row := file.get_16()
-		for r in range(maxi(row - SEED_HALF_WIDTH, 1), mini(row + SEED_HALF_WIDTH, rows - 2) + 1):
-			for c in range(maxi(col - SEED_HALF_WIDTH, 1), mini(col + SEED_HALF_WIDTH, cols - 2) + 1):
-				depths[r * cols + c] = SEED_METRES / sample_metres * exaggeration
 	return with_held_depths(depths).to_byte_array()
 
 
@@ -459,7 +435,7 @@ func held_flows() -> PackedByteArray:
 func run_rain_steps(count: int, rain_falls: bool, cutting: bool) -> void:
 	var units := exaggeration / sample_metres   # Godot units of height in a metre
 	var params := PackedByteArray()
-	params.resize(80)
+	params.resize(64)
 	params.encode_s32(0, cols)
 	params.encode_s32(4, rows)
 	params.encode_float(12, time_step)
@@ -469,22 +445,17 @@ func run_rain_steps(count: int, rain_falls: bool, cutting: bool) -> void:
 	var rain := rain_mm_per_step / 1000.0 * units
 	params.encode_float(24, 0.0 if rain_falls else rain)
 	params.encode_float(28, rain if rain_falls else 0.0)
-	params.encode_s32(32, river_source.x)
-	params.encode_s32(36, river_source.y)
-	# The river's water is spread over the 21 samples within 2.5 of the source.
-	params.encode_float(40, river_flow * time_step / (sample_metres * sample_metres) / 21.0 * units)
 	# With no erodibility, the water leaving over an open edge does not cut it either.
-	params.encode_float(44, erodibility if cutting else 0.0)
-	params.encode_float(48, cut_threshold)
-	params.encode_float(52, most_cut_metres * units)
+	params.encode_float(32, erodibility if cutting else 0.0)
+	params.encode_float(36, cut_threshold)
+	params.encode_float(40, most_cut_metres * units)
 	# Water runs off the open edges of the map, and off any other edge sample down at
 	# the base level.
-	params.encode_float(56, base_level_metres * units + 0.001)
-	params.encode_float(60, sample_metres / exaggeration)
-	params.encode_float(64, sample_metres)
-	params.encode_float(68, one_rock_slope)
-	params.encode_s32(72, ocean_cols)
-	params.encode_s32(76, ["none", "west", "all"].find(open_edges))
+	params.encode_float(44, base_level_metres * units + 0.001)
+	params.encode_float(48, sample_metres / exaggeration)
+	params.encode_float(52, sample_metres)
+	params.encode_float(56, one_rock_slope)
+	params.encode_s32(60, ["none", "west", "all"].find(open_edges))
 	# The third pass is the cutting, and the walls falling back.
 	var passes := 3 if cutting else 2
 	var list := rd.compute_list_begin()
@@ -743,13 +714,13 @@ func add_light() -> void:
 	add_child(world)
 
 
-## The plane starts 100 samples west of camera_target and 1,200 m above the ground
+## The plane starts above camera_from, 1,200 m above the ground at camera_target,
 ## there, looking down at that spot. It starts at rest: Up arrow to move.
 func add_camera() -> void:
 	var plane := Camera3D.new()
 	plane.set_script(preload("res://scripts/plane.gd"))
 	var edge_height := height_at(camera_target.x, camera_target.y)
-	plane.position = Vector3(camera_target.x - 100.0, edge_height + 1200.0 / sample_metres * exaggeration, camera_target.y)
+	plane.position = Vector3(camera_from.x, edge_height + 1200.0 / sample_metres * exaggeration, camera_from.y)
 	var looking_at := Vector3(camera_target.x, edge_height - 300.0 / sample_metres * exaggeration, camera_target.y)
 	plane.basis = Basis.looking_at(looking_at - plane.position, Vector3.UP)
 	plane.speed = 0.0
@@ -774,7 +745,7 @@ func make_minimap_material() -> ShaderMaterial:
 	material.set_shader_parameter("lowest", floor_height)
 	material.set_shader_parameter("highest", highest)
 	material.set_shader_parameter("water", water_texture)
-	material.set_shader_parameter("water_shows", SURFACE_METRES / sample_metres * exaggeration)
+	material.set_shader_parameter("water_shows", surface_metres / sample_metres * exaggeration)
 	return material
 
 

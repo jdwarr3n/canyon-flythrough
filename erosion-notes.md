@@ -1,7 +1,15 @@
 # Erosion notes
 
+**A note from 2026-12-08.** Most of this describes an example that has since been
+removed: the Grand Canyon filled back in as a plateau, with a faint print of the real
+canyon pressed into it so that the river followed its real course. A river turned out
+to find its own way and cut a canyon across plain random ground, with no print to
+guide it, and that example, `carve_a_canyon`, took its place. The plateau, its tool
+`tools/make_plateau.py` and its files are in the repository's history, at commit
+`15aace2`. The rules of the cutting described here are the ones still in use.
+
 How the erosion simulation on the `erosion` branch was designed, and why it ended up
-the way it did. Most of this is about the Grand Canyon example; "Other landscapes",
+the way it did. Most of this is about that plateau example; "Other landscapes",
 near the end, covers the two added later. It was built on 2026-12-05, two days after
 the class demo, by trying things, looking at them, and changing the rules that did
 not work.
@@ -220,7 +228,7 @@ print of a real canyon, no hollows filled in, and no water at the start.
 
 - **A river from the middle of the east edge** found its own way across and cut a
   canyon, in about 4 to 10 million years on the clock over two runs. So the river's
-  course in the canyon example did not have to be put in by hand for a river to form.
+  course in the plateau example did not have to be put in by hand for a river to form.
 - **With rain as well,** four main rivers ran west side by side, and the first had one
   good-sized side stream.
 - **Rain alone, with no river,** cut badlands.
@@ -242,9 +250,9 @@ What had to change, since everything had assumed 30 m samples:
 - **The time step is 3 seconds,** not half a second. Waves cross a bigger sample more
   slowly, so a step can be longer.
 - **All four edges are walls.** The west edge can still be opened, per example.
-- **An ocean.** Every sample below sea level in the 255 columns nearest the west edge
-  is held full to sea level, whatever runs out of it. Filling the Atlantic side from
-  one source would have taken about 914,000 km3 of water before any spilled.
+- **An ocean.** At first every sample below sea level in the 255 columns nearest the
+  west edge was held full to sea level, whatever ran out of it. That was replaced the
+  next day by a line of source samples: see "Sources and starting water".
 - **A land bridge with a notch.** A ridge across the strait with its crest at +20 m,
   and a notch 3 samples wide down to -30 m where the strait is deepest today.
 - **One kind of rock,** standing at up to 45 degrees. The six layers are level bands
@@ -268,13 +276,55 @@ What is wrong with it:
   the south edge and 12% long at the north edge.
 - **No rain and no drying.**
 
+### Sources and starting water
+
+Added on 2026-12-08. Water used to come in three special ways: a river poured in over
+a disc of samples, an ocean held full, and a strip of water laid along the river's
+course at the start. All three are gone. There are now two general things.
+
+- **Starting water.** An example names a file of water depths, one for every sample,
+  saved from an earlier run. The real canyon's river was made by running its source
+  on a dry map until it stopped changing much, and saving that.
+- **Held samples.** A held sample keeps one depth of water for good, and the flow out
+  of it to each of its four neighbours is fixed. Water flowing into it is gone. So it
+  is a source that sends a stated flow in a stated direction, and it takes back
+  whatever the ground beyond cannot carry away. A held sample with no flow out is a
+  sink. Held samples are never cut.
+
+What was learned from them:
+
+- **A source states the most it sends, not what the river carries.** The real
+  canyon's source says 4,000 cubic metres a second. What gets through depends on how
+  deep it is held and on the channel.
+- **Water gets round a source that does not span the valley.** In the real canyon the
+  source was two samples wide, and water spilled over the low banks beside it and ran
+  back up the river and off the edge of the map. With erosion on, that cut a canyon
+  the wrong way. Holding the two bank samples dry closed it off.
+- **In the Mediterranean the source line caps the flood.** A line of held samples
+  across the approach to the strait sends at most 340 million cubic metres a second.
+  The flood starts at about 55 million and grows as the notch is cut.
+
+### Rock left standing in a river
+
+Seen on the real canyon with erosion on: single samples standing up out of the river
+as pyramids. Dry ground is never cut, and water goes round a high sample instead of
+over it, so a sample that falls a little behind is left for good. On the plateau the
+river cuts a slot too narrow for this to show.
+
+Two fixes were tried. Letting a stream wear the samples beside it made the cutting
+run away: twice as deep, with a pit round the source. What was kept: rock with at
+least 1 m of water beside it stands no steeper than 35 degrees, whatever its layer.
+The pyramids are smaller, not gone.
+
 ## Settings worth trying
 
 In an example's file in `examples/`:
 
 | To change | Setting |
 |---|---|
-| How much water the river brings | `river_flow` |
+| How much water the river brings | the flows in the file named by `held_file` |
+| The water the map starts with | the file named by `water_file` |
+| How thin water can be and still be drawn | `surface_metres` |
 | How hard it rains, and how fast still water dries | `rain_mm_per_step` |
 | How fast water cuts, and the weakest flow that cuts | `erodibility`, `cut_threshold` |
 | The most cut in one step | `most_cut_metres` |
@@ -285,11 +335,11 @@ In the code:
 
 | To change | File | Setting |
 |---|---|---|
-| How thin water can be and still be drawn | `scripts/main.gd` | `SURFACE_METRES` |
 | Each layer's hardness and steepest slope | `shaders/rain.glsl` | `rock_at` |
 | The gentlest slope a river bed can be cut to | `shaders/rain.glsl` | `LEAST_SLOPE` |
 | How steeply the land falls beyond the west edge | `shaders/rain.glsl` | `EDGE_SLOPE` |
-| The shape of the starting plateau | `tools/make_plateau.py` | the constants at the top |
+| The shape of the starting ground | `tools/make_noise_plateau.py` | the constants at the top |
 
 After changing `rain.glsl`, Godot recompiles it when the editor next opens the project.
-After changing `make_plateau.py`, run it again with `python tools/make_plateau.py`.
+After changing `make_noise_plateau.py`, run it again with
+`python tools/make_noise_plateau.py`.

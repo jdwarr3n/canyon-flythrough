@@ -16,7 +16,7 @@
 //
 //   Pass 0 updates the flow in the four pipes leaving each sample.
 //   Pass 1 adds up what flows in from the neighbours and updates the depth. It also
-//          adds the rain and the river, and takes away what evaporates.
+//          adds the rain, and takes away what evaporates.
 //   Pass 2 wears the ground away under flowing water, and lets steep rock fall.
 //
 // Each sample only ever writes its own values, so the threads running at once never
@@ -49,8 +49,6 @@ layout(push_constant, std430) uniform Params {
 	float friction;   // the fraction of the flow lost each step, so waves die down
 	float evaporation;  // the depth of still water that dries up each step, in Godot units
 	float rain;       // the depth of rain that falls each step, in Godot units
-	ivec2 source;     // the sample where the river comes in
-	float source_depth;  // the depth of water the river adds there each step
 	float erodibility;   // how fast flowing water cuts ordinary rock; 0 turns erosion off
 	float threshold;     // flow weaker than this cuts nothing
 	float most_cut;      // the most the ground can be cut in one step, in Godot units
@@ -58,15 +56,9 @@ layout(push_constant, std430) uniform Params {
 	float metres_per_unit;  // metres of real height in one Godot unit of height
 	float sample_metres;    // metres on the ground from one sample to the next
 	float one_rock_slope;   // above 0: all the rock is one kind, and this is the steepest slope it stands at
-	int ocean_cols;         // the samples in this many columns from the west edge are ocean, held at sea level
 	int open_edges;         // the edges water runs off: 0 none, 1 the west edge, 2 all four. The others are walls
 } p;
 
-// Sea level, in Godot units: the height the ocean columns are held at.
-const float SEA_LEVEL = 0.0;
-
-// The river comes in over a small disc of samples around the source.
-const float SOURCE_RADIUS = 2.5;
 // Water slower than STILL_SPEED, in metres a second, dries up at the full rate.
 // Water faster than MOVING_SPEED does not dry up at all. In between it is part way.
 const float STILL_SPEED = 0.1;
@@ -155,6 +147,11 @@ const float EDGE_SLOPE = 0.5;
 // kilometre, about the slope of the real Colorado through the canyon.
 const float LEAST_SLOPE = 0.0015;
 
+// Rock beside water at least RIVER_METRES deep stands no steeper than RIVER_SLOPE,
+// as rise over run: 35 degrees.
+const float RIVER_METRES = 1.0;
+const float RIVER_SLOPE = 0.7;
+
 // Pass 2: the ground under this sample is worn away by the water flowing over it.
 void erode(ivec2 here) {
 	// The samples on the north, south and east edges of the map never change. Those
@@ -205,6 +202,13 @@ void erode(ivec2 here) {
 	// Rock that stands steeper than its layer can hold falls away, a part each step.
 	// This is what widens the canyon: the river cuts down and the walls follow.
 	float steepest = rock_at(height, here).y;
+	// Rock with a river beside it does not stand so steeply: the water takes its
+	// foot away. Without this, a sample left standing in a river stays as a spike.
+	float river = RIVER_METRES / p.metres_per_unit;
+	if (max(max(imageLoad(water, west).r, imageLoad(water, east).r),
+			max(imageLoad(water, north).r, imageLoad(water, south).r)) >= river) {
+		steepest = min(steepest, RIVER_SLOPE);
+	}
 	float too_high = 0.0;
 	too_high = max(too_high, overhang(height, steepest, west, 1.0));
 	too_high = max(too_high, overhang(height, steepest, east, 1.0));
@@ -263,11 +267,8 @@ void main() {
 		float flowing_in = from_west + from_east + from_north + from_south;
 		float flowing_out = out_flow.x + out_flow.y + out_flow.z + out_flow.w;
 		float depth = imageLoad(water, here).r + p.dt * (flowing_in - flowing_out);
-		// Rain falls everywhere, and the river comes in at its source.
+		// Rain falls everywhere. (A river comes in through held samples.)
 		depth += p.rain;
-		if (distance(vec2(here), vec2(p.source)) <= SOURCE_RADIUS) {
-			depth += p.source_depth;
-		}
 		// Still water dries up, at the same rate whatever its depth. Moving water is
 		// spared, or the river would dry up where it runs shallow. How fast the water
 		// moves is what passes through the sample divided by the depth.
@@ -282,11 +283,6 @@ void main() {
 		float height = imageLoad(ground, here).r;
 		bool way_out = (p.open_edges != 0 && here.x == 0) || (p.open_edges == 2 && on_edge(here))
 			|| (on_edge(here) && height <= p.base_level);
-		// The ocean: its samples always hold water up to sea level, however much
-		// runs out of them. It is an endless supply.
-		if (here.x < p.ocean_cols && height < SEA_LEVEL) {
-			depth = SEA_LEVEL - height;
-		}
 		if (way_out && p.erodibility > 0.0 && depth > 0.0) {
 			// The water leaving cuts the edge it leaves over. The shader knows how
 			// much water leaves, but not how steeply the land falls beyond the map,

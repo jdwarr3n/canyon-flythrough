@@ -60,7 +60,7 @@ def load_real():
 
 
 def rim_surface(real):
-    """A surface stretched across the rims: the same one tools/make_plateau.py uses."""
+    """A surface stretched across the rims."""
     rows, cols = real.shape
     coarse = real.reshape(rows // 10, 10, cols // 10, 10).max(axis=(1, 3))
     rim = ndimage.minimum_filter(ndimage.maximum_filter(coarse, 81, mode="nearest"), 81, mode="nearest")

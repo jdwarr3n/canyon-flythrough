@@ -155,9 +155,9 @@ details can change live.
 
 ## How it was built
 
-Built in five phases. Phase 0 was the prep on 2026-12-01. Phases 1 and 2 were built
+Built in seven phases. Phase 0 was the prep on 2026-12-01. Phases 1 and 2 were built
 live in class on 2026-12-03, in about an hour, one prompt at a time. Phase 3 was built
-after class the same day. Phase 4 was built two days later, on a branch. Everything here was run on the laptop; what was only checked
+after class the same day. Phase 4 was built two days later, on a branch, and Phases 5 and 6 on the two days after that. Everything here was run on the laptop; what was only checked
 in a screenshot is marked.
 
 ### Phase 0: collect the data
@@ -323,6 +323,31 @@ Mediterranean, flooded from the Atlantic through a notch at Gibraltar. The rain 
 moved to X and the layer colours to C, Tab hides the list of keys, and the clock moved
 to the lower left. The detail is in [erosion-notes.md](erosion-notes.md), under
 "Other landscapes".
+
+### Phase 6: three examples, sources and starting water (2026-12-08)
+
+Still on the `erosion` branch. There are now three examples, each with one job:
+
+- **`grand_canyon`, the one that runs first:** the real canyon to fly over, with the
+  river running and the erosion off. X is rain, and Z switches erosion on.
+- **`carve_a_canyon`, the erosion example:** the plateau of random noise from Phase 5.
+  A river finds its own way across and cuts a canyon.
+- **`mediterranean_flood`, the flow example:** the Atlantic floods the dry
+  Mediterranean through a notch at Gibraltar.
+
+The Phase 4 example, the Grand Canyon filled back in as a plateau, was removed. A faint
+print of the real canyon in it guided the river along its real course, and the noise
+example showed a river needs no such guiding. It is in the history at commit `15aace2`.
+
+Water now comes into an example in two general ways, in place of three special ones.
+An example can start from a file of water depths saved from an earlier run. And it
+can name held samples: each keeps a fixed depth of water and sends a fixed flow to
+each neighbour, so a few of them make a river's source, and one with no flow is a
+sink. The water is marked yellow at a source. Z switches erosion on and off, the
+simulation's keys and their states are in one panel in the lower left, and how deep
+water must be to be drawn is a setting in each example. The detail is in
+[erosion-notes.md](erosion-notes.md), under "Sources and starting water" and "Rock
+left standing in a river".
 
 ### Planned but not done
 
