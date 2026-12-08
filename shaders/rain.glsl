@@ -50,7 +50,14 @@ layout(push_constant, std430) uniform Params {
 	float most_cut;      // the most the ground can be cut in one step, in Godot units
 	float base_level;    // the ground is never cut below this height, in Godot units
 	float metres_per_unit;  // metres of real height in one Godot unit of height
+	float sample_metres;    // metres on the ground from one sample to the next
+	float one_rock_slope;   // above 0: all the rock is one kind, and this is the steepest slope it stands at
+	int ocean_cols;         // the samples in this many columns from the west edge are ocean, held at sea level
+	int open_west;          // 1: water runs off the west edge of the map. 0: it is a wall like the others
 } p;
+
+// Sea level, in Godot units: the height the ocean columns are held at.
+const float SEA_LEVEL = 0.0;
 
 // The river comes in over a small disc of samples around the source.
 const float SOURCE_RADIUS = 2.5;
@@ -102,6 +109,9 @@ bool on_edge(ivec2 at) {
 // the real canyon at each layer's depth; the hardnesses are guesses.
 // x is the hardness, y is the steepest slope as rise over run.
 vec2 rock_at(float height, ivec2 at) {
+	if (p.one_rock_slope > 0.0) {
+		return vec2(1.0, p.one_rock_slope);
+	}
 	// Which layer: count the boundaries above this height, here. A metre of slack
 	// puts ground lying exactly on a boundary into the layer below it.
 	vec2 place = (vec2(at) + 0.5) / vec2(p.size);
@@ -121,7 +131,9 @@ float overhang(float height, float steepest, ivec2 there, float distance_there) 
 	if (!inside(there)) {
 		return 0.0;
 	}
-	return height - imageLoad(ground, there).r - steepest * distance_there;
+	// The slope is rise over run in metres; a unit of height may be fewer metres
+	// than a unit along the ground.
+	return height - imageLoad(ground, there).r - steepest * distance_there * p.sample_metres / p.metres_per_unit;
 }
 
 // Water deeper than this, in metres, cuts no faster for being deeper.
@@ -139,7 +151,7 @@ void erode(ivec2 here) {
 	// on the west edge do. Pass 1 cuts them by the water leaving over them, which
 	// makes the notch where the river leaves; here their walls fall back like any
 	// others, so the notch widens. Nothing is cut below the base level.
-	bool west_edge = here.x == 0 && here.y > 0 && here.y < p.size.y - 1;
+	bool west_edge = p.open_west != 0 && here.x == 0 && here.y > 0 && here.y < p.size.y - 1;
 	if (on_edge(here) && !west_edge) {
 		return;
 	}
@@ -164,7 +176,7 @@ void erode(ivec2 here) {
 		// moves, cuts nothing. Nor does a thin sheet of water on flat ground: both
 		// are under the threshold.
 		float deep = DEEP_METRES / p.metres_per_unit;
-		float power = length(passing) * min(1.0, deep / depth) * min(length(slope), 2.0);
+		float power = length(passing) * min(1.0, deep / depth) * min(length(slope) * p.metres_per_unit / p.sample_metres, 2.0);
 		float cut = p.erodibility * rock_at(height, here).x * max(0.0, power - p.threshold);
 		// Water never digs a hole, nor a flat floor: the ground is not cut lower than
 		// a small step above its lowest neighbour. So a river bed always slopes down
@@ -174,8 +186,8 @@ void erode(ivec2 here) {
 		float lowest_near = min(
 			min(imageLoad(ground, west).r, imageLoad(ground, east).r),
 			min(imageLoad(ground, north).r, imageLoad(ground, south).r));
-		// A sample is 30 m across, so the step up from a neighbour is the slope times 30 m.
-		float step_up = LEAST_SLOPE * 30.0 / p.metres_per_unit;
+		// The step up from a neighbour is the slope times the distance between samples.
+		float step_up = LEAST_SLOPE * p.sample_metres / p.metres_per_unit;
 		float no_lower = min(height, max(lowest_near + step_up, p.base_level));
 		height = max(height - min(cut, p.most_cut), no_lower);
 	}
@@ -250,7 +262,12 @@ void main() {
 		// land carried on downhill beyond. The other edges are walls, unless their
 		// ground is down at the base level.
 		float height = imageLoad(ground, here).r;
-		bool way_out = here.x == 0 || (on_edge(here) && height <= p.base_level);
+		bool way_out = (p.open_west != 0 && here.x == 0) || (on_edge(here) && height <= p.base_level);
+		// The ocean: its samples always hold water up to sea level, however much
+		// runs out of them. It is an endless supply.
+		if (here.x < p.ocean_cols && height < SEA_LEVEL) {
+			depth = SEA_LEVEL - height;
+		}
 		if (way_out && p.erodibility > 0.0 && depth > 0.0) {
 			// The water leaving cuts the edge it leaves over. The shader knows how
 			// much water leaves, but not how steeply the land falls beyond the map,

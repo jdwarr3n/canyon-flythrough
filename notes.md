@@ -22,7 +22,7 @@ students have already used, and a camera flies through it.
 Two other ideas were raised and not chosen: orbits in 3D (Project 4) and animated
 k-means clustering (Projects 10 and 11).
 
-## The data: `dem/`
+## The data: `dems/grand_canyon/`
 
 All four files are 16-bit TIFFs (whole numbers, one height per sample) that matplotlib
 reads with `plt.imread`. Each was read back and checked after it was written.
@@ -163,7 +163,7 @@ in a screenshot is marked.
 ### Phase 0: collect the data
 
 - **The elevation data** is the processed Grand Canyon file from Week 5, plus the two
-  Project 12 regions and the ridge, copied into `dem/`. The sections "The data" and
+  Project 12 regions and the ridge, copied into `dems/grand_canyon/`. The sections "The data" and
   "Scale and position" above have the details.
 - **Godot cannot read a 16-bit TIFF,** so `tools/convert_dem.py` writes each one as a
   `.bin` file: the width and height as two 4-byte numbers, then the heights as 2-byte
@@ -299,7 +299,7 @@ The canyon starts filled in, as an invented plateau with the river already lying
 its course. The Phase 3 water is unchanged, but now the flowing water cuts the ground,
 in a third pass of the compute shader. The west edge of the map is open, and the water
 pouring off it cuts a notch; a gorge works upstream from there, and the walls fall back
-at the angle their rock can stand at. The V key switches rain on and off, and the
+at the angle their rock can stand at. The X key switches rain on and off, and the
 runoff cuts branching side canyons. It is for looking at, not for predicting.
 
 The rock is in six layers, estimated from how steep the real canyon's walls are at
@@ -312,6 +312,17 @@ The detail is in two documents, so it is not repeated here:
   were tried and replaced, what matched the real canyon and what did not.
 - [layer-notes.md](layer-notes.md): how the layers were estimated and how far to trust
   them.
+
+### Phase 5: other landscapes (2026-12-07)
+
+Still on the `erosion` branch. The settings of a run moved out of `scripts/main.gd`
+into one file per example, in `examples/`, and the data moved to `dems/`, with a
+folder for each landscape. There are three examples: the Grand Canyon as in Phase 4;
+a plateau of random noise, where a river finds its own way; and the whole
+Mediterranean, flooded from the Atlantic through a notch at Gibraltar. The rain key
+moved to X and the layer colours to C, Tab hides the list of keys, and the clock moved
+to the lower left. The detail is in [erosion-notes.md](erosion-notes.md), under
+"Other landscapes".
 
 ### Planned but not done
 
@@ -418,7 +429,7 @@ flythrough is a desktop Godot project only.
 - **Their laptops are weaker than this one.** The choice of which file to load, the full
   canyon or a region, should be easy to find, and the README should mention it.
 - **Created 2026-12-01, public:** <https://github.com/jdwarr3n/canyon-flythrough>. It
-  holds these notes, the `dem/` files and the Godot project.
+  holds these notes, the `dems/grand_canyon/` files and the Godot project.
 - **Pushed during class** (commit `c3c8d49`): the full canyon in tiles with the flying
   camera, the HUD and the minimap, so the students could pull it and work on their own
   copies. The rock colours, the river and the README came after that push and were
@@ -427,6 +438,8 @@ flythrough is a desktop Godot project only.
   moved into `scripts/`, `shaders/` and `scenes/`.
 - **The `erosion` branch,** pushed on 2026-12-05, holds Phase 4. It is experimental
   and is not merged into `main`.
+- **Phase 5,** the examples and the two new landscapes, was pushed to `erosion` on
+  2026-12-07.
 - **These notes are in the repository on purpose.** They are the roughly 30 minutes of
   prep Joe did with Claude before the class, and the students can read them.
 

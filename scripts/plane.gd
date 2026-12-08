@@ -11,10 +11,11 @@ extends Camera3D
 const PITCH_RATE := 0.9   # radians per second
 const ROLL_RATE := 1.6
 const BANK_TURN_RATE := 0.8   # how fast a full 90 degree bank turns the plane
-const MAX_SPEED := 100.0      # Godot units per second; one unit is 30 m, so 3000 m/s
-const THROTTLE_RATE := 10.0   # how fast the speed changes: 300 m/s each second
+const MAX_SPEED := 100.0      # Godot units per second: 100 samples of the map
+const THROTTLE_RATE := 10.0   # how fast the speed changes, in Godot units per second each second
 
-var speed := 10.0             # 300 m/s, a little faster than an airliner
+var speed := 10.0             # Godot units per second. On a 30 m map that is 300 m/s
+var metres_per_unit_along := 30.0   # metres on the ground in one Godot unit; main.gd sets it for the map
 var metres_per_unit_up := 30.0   # main.gd lowers this when heights are exaggerated
 var start := Transform3D()
 var speed_readout: Label
@@ -159,7 +160,7 @@ func _process(delta: float) -> void:
 	if marker:
 		marker.queue_redraw()
 	var compass := ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
-	speed_readout.text = "%d" % roundf(speed * 30.0)
+	speed_readout.text = "%d" % roundf(speed * metres_per_unit_along)
 	altitude_readout.text = "%d" % roundf(position.y * metres_per_unit_up)
 	heading_readout.text = "%03d° %s" % [
 		int(roundf(heading)) % 360, compass[int(roundf(heading / 45.0)) % 8]]

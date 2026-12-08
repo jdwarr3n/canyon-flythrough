@@ -1,4 +1,4 @@
-"""Turn each 16-bit TIFF in dem/ into a plain binary file Godot can read.
+"""Turn each 16-bit TIFF in dems/grand_canyon/ into a plain binary file Godot can read.
 
 Godot cannot read a 16-bit TIFF. Each .bin file is:
     width  (4 bytes, unsigned, little-endian)
@@ -15,7 +15,7 @@ import struct
 import matplotlib.pyplot as plt
 import numpy as np
 
-DEM = Path(__file__).resolve().parent.parent / "dem"
+DEM = Path(__file__).resolve().parent.parent / "dems" / "grand_canyon"
 
 for tiff in sorted(DEM.glob("*.tiff")):
     heights = plt.imread(tiff)

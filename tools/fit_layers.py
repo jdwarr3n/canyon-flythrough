@@ -4,7 +4,7 @@ Hard rock stands as cliffs and weak rock lies back as slopes and benches, so the
 steepness of the walls at each height shows where one layer gives way to the next.
 This is a rough estimate from the shape of the ground alone, not a geological map.
 
-The result, dem/gc_layers.bin, holds six surfaces on a grid ten times coarser than
+The result, dems/grand_canyon/gc_layers.bin, holds six surfaces on a grid ten times coarser than
 the elevation data: the top of the rock (a surface stretched across the rims) and the
 five boundaries between the six layers, each as a height in metres. The layout is:
     width, height, number of surfaces  (4 bytes each, unsigned, little-endian)
@@ -29,7 +29,7 @@ import numpy as np
 from scipy import ndimage
 from scipy.interpolate import RBFInterpolator
 
-DEM = Path(__file__).resolve().parent.parent / "dem"
+DEM = Path(__file__).resolve().parent.parent / "dems" / "grand_canyon"
 
 # The six layers, from the rim down: a name, the share of its ground that is steep,
 # and its usual thickness in metres. The shares and thicknesses were measured in the

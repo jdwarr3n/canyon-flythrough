@@ -14,7 +14,7 @@ uniform sampler2D ground : filter_nearest, repeat_disable;   // ground height, i
 
 // The rock layers estimated from the real canyon (see layer-notes.md): six surfaces,
 // the top of the rock and then the five boundaries between the six layers. The rock
-// colours follow them. With show_layers on, which main.gd switches with the B key,
+// colours follow them. With show_layers on, which main.gd switches with the C key,
 // the ground is drawn in the plain layer colours of layer-viz instead.
 uniform bool show_layers = false;
 uniform sampler2D layers_upper : filter_linear, repeat_disable;   // surfaces 0 to 3, in Godot units

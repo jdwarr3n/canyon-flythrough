@@ -8,7 +8,7 @@ The Grand Canyon's walls are made of level layers of rock. Hard layers stand as 
 and weak layers lie back as slopes and benches. So the steepness of the walls at each
 depth shows where one layer gives way to the next.
 
-The method uses only the course's elevation data (`dem/gc_dem.bin`). It has three steps:
+The method uses only the course's elevation data (`dems/grand_canyon/gc_dem.bin`). It has three steps:
 
 1. Work out how steep the real ground is everywhere.
 2. Find the layer boundaries from where the steepness changes with depth, in small
@@ -160,7 +160,7 @@ rock by height above sea level, with bands guessed before this work.
 | File | What it is |
 |---|---|
 | `tools/fit_layers.py` | Makes the layer surfaces from the elevation data |
-| `dem/gc_layers.bin` | The six surfaces, on a 300 × 200 grid, as heights in metres |
+| `dems/grand_canyon/gc_layers.bin` | The six surfaces, on a 300 × 200 grid, as heights in metres |
 | `scenes/layer_viz.tscn`, `scripts/layer_viz.gd` | The viewer |
 | `shaders/layer_viz.gdshader` | Colours the ground by layer and peels it |
 | `shaders/layer_sheet.gdshader`, `shaders/layer_wire.gdshader` | Draw the boundary grids and the outline |

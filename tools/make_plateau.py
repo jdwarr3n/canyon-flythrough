@@ -1,6 +1,6 @@
 """Make the plateau the erosion starts from: the Grand Canyon filled back in.
 
-The result, dem/gc_plateau.bin, has the same layout as the files convert_dem.py
+The result, dems/grand_canyon/gc_plateau.bin, has the same layout as the files convert_dem.py
 makes. It is an invented starting surface, not a reconstruction of the real one:
 
   1. A flat plateau that slopes gently down from where the river enters (the
@@ -13,7 +13,7 @@ makes. It is an invented starting surface, not a reconstruction of the real one:
 There is no notch where the river leaves. The west edge is unbroken plateau, and the
 simulation cuts its own way out there.
 
-It also writes dem/gc_river.bin: the course of the river across the plateau, from
+It also writes dems/grand_canyon/gc_river.bin: the course of the river across the plateau, from
 where the simulation pours it in to the west edge. The simulation starts with water lying
 along it, so the river does not have to cross a dry plateau first. The layout is:
     number of samples  (4 bytes, unsigned, little-endian)
@@ -30,7 +30,7 @@ from scipy import ndimage
 from skimage.graph import route_through_array
 from skimage.morphology import reconstruction
 
-DEM = Path(__file__).resolve().parent.parent / "dem"
+DEM = Path(__file__).resolve().parent.parent / "dems" / "grand_canyon"
 
 RIVER_IN = (2880, 1999)    # column and row where the real river enters the map
 RIVER_OUT = (0, 1721)      # and where it leaves

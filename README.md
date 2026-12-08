@@ -4,11 +4,18 @@ Fly a plane over the Grand Canyon. The terrain is the elevation data from COMP 6
 (Practice 5, Projects 12 and 13), drawn as a triangle mesh in the Godot game engine:
 3000 × 2000 samples, about 12 million triangles.
 
-**This is the `erosion` branch, which is experimental.** Here the canyon starts filled
-in, as a plateau, and a river and rain cut it out again while you fly, simulated on
-the graphics card. The `main` branch has the real canyon, with rain that drains but
-cuts nothing. [erosion-notes.md](erosion-notes.md) explains how the erosion was
-designed and what it gets wrong.
+**This is the `erosion` branch, which is experimental.** Here water cuts the ground
+while you fly, simulated on the graphics card, and there are three examples to run:
+
+| Example | What happens |
+|---|---|
+| `grand_canyon` | The canyon starts filled in, as a plateau, and a river and rain cut it out again |
+| `noise_plateau` | A river finds its own way across random bumpy ground with a slight tilt |
+| `mediterranean` | The Atlantic pours through a notch at Gibraltar and floods the dry Mediterranean |
+
+The `main` branch has the real canyon, with rain that drains but cuts nothing.
+[erosion-notes.md](erosion-notes.md) explains how the erosion was designed and what it
+gets wrong.
 
 It was built live in the last class meeting of Fall 2026 by prompting Claude.
 [notes.md](notes.md) has the prep notes (where the data comes from, the scale, the plan)
@@ -22,8 +29,23 @@ and an account of what was built in class.
 3. Start Godot, click **Import**, and pick the `project.godot` file in the folder.
 4. Press **F5** to run.
 
-You start at rest off the map, 3 km west of where the river leaves it and high above, looking down at that spot; press the Up arrow to move. The ground appears piece by
-piece over several seconds, nearest ground first. You can fly while it builds.
+You start at rest, high up, looking down at the place where the action starts; press
+the Up arrow to move. The ground appears piece by piece over several seconds, nearest
+ground first. You can fly while it builds.
+
+## Examples
+
+Each example is a file of settings in `examples/`: which map it loads and what happens
+on it. **F5 runs the one named by `EXAMPLE` at the top of `scripts/main.gd`**, which is
+now `mediterranean`. Change that name to `grand_canyon` or `noise_plateau` to run
+another. From a terminal you can name it without editing anything:
+
+    godot --path . -- --example=grand_canyon
+
+To make your own example, copy one of the `.cfg` files, give it a new name, and change
+the settings. What each setting means is written beside its variable near the top of
+`scripts/main.gd`. A setting that is missing or misspelt stops the run with a message
+that names it.
 
 ## Controls
 
@@ -34,6 +56,7 @@ piece over several seconds, nearest ground first. You can fly while it builds.
 | Up / Down arrow | Faster / slower |
 | Space | Hold to level off |
 | R | Back to the start |
+| Tab | Hide or show the list of keys |
 | Esc | Quit |
 
 The panel at the bottom shows your speed, your altitude above sea level and your compass
@@ -41,7 +64,7 @@ heading. The map in the lower right shows where you are; north is at the top.
 
 There is no gravity and nothing stops you from flying through the ground.
 
-## Erosion
+## The Grand Canyon example
 
 You start off the map, west of it and high up, looking down at the place where the
 river leaves. The canyon is filled back in: a plateau with only a faint print of where
@@ -49,18 +72,18 @@ the river and its side streams ran, and the river already lying along its course
 
 Press Q. The river runs from the south-east corner to the west edge and pours off it.
 The water going over the edge cuts a notch there. A gorge works its way upstream from
-the notch, and its walls fall back in steps of cliff and slope. Press V for rain: lakes
+the notch, and its walls fall back in steps of cliff and slope. Press X for rain: lakes
 fill, the rivers swell, and the runoff cuts branching side canyons.
 
 | Key | What it does |
 |---|---|
 | Q | Start or stop |
 | E | Reset: the plateau again, the clock back to 0, the rain off, stopped |
-| V | Rain on / off. While it is on, rain falls everywhere and nothing dries. While it is off, still water dries up at the same rate. |
-| B | Switch the ground between its rock colours and the colours of the estimated rock layers (see [layer-notes.md](layer-notes.md)) |
-| Left / Right arrow | Slower / faster, from 1 to 1,200 steps a second |
+| X | Rain on / off. While it is on, rain falls everywhere and nothing dries. While it is off, still water dries up at the same rate. |
+| C | Switch the ground between its rock colours and the colours of the estimated rock layers (see [layer-notes.md](layer-notes.md)) |
+| Left / Right arrow | Slower / faster, from 1 to 3,000 steps a second |
 
-The panel in the top right shows the time in millions of years, the speed, and whether
+The panel in the bottom left shows the time in millions of years, the speed, and whether
 it is raining. At the top speed a million years on the clock takes about 8 seconds, and
 a clear gorge takes a few minutes. The map in the lower right changes as the ground is
 cut. You fly as usual whether the simulation is running or stopped.
@@ -83,9 +106,10 @@ depth. Hard layers cut slowly and stand as cliffs; soft layers cut quickly and l
 as slopes. That is what gives the walls their steps. The rock colours follow the same
 layers.
 
-To get the real canyon with one fall of rain instead, as on the `main` branch, open
-`scripts/main.gd`, load `gc_dem.bin` as `DEM_FILE`, and set `ERODE` to `false`. This
-has not been run on this branch since the erosion was reworked; use `main` for it.
+To get the real canyon with one fall of rain instead, as on the `main` branch, copy
+`examples/grand_canyon.cfg`, and in the copy load `gc_dem.bin` as `dem_file` and set
+`erode` to `false`. This has not been run on this branch since the erosion was
+reworked; use `main` for it.
 
 Water deeper than 0.2 m is drawn as a see-through surface; thinner water is not drawn.
 At the shore the surface stays flat and runs into the bank, so the shoreline is where
@@ -106,6 +130,49 @@ lower than a small step above its lowest neighbour, so water digs neither holes 
 flat floors. After the cut, ground steeper than its rock layer can stand falls away.
 On the west edge, where water runs off the map, the edge is cut by the water leaving
 over it.
+
+## The noise plateau example
+
+The ground is random bumps on a plain that tilts slightly down to the west. Nothing of
+any real landscape is in it, and it starts dry. A river comes in at the middle of the
+east edge. Press Q and watch whether it finds a way across: it does, and after about
+4 to 10 million years on the clock it has cut itself a canyon. Press X for rain and
+more rivers form, running west side by side.
+
+For rain alone, set `river_flow` to `0.0` in `examples/noise_plateau.cfg`. With no big
+river, every small stream cuts, and the plateau turns into badlands.
+
+The rock layers here are borrowed from the Grand Canyon, so the colours and the
+cliffs follow geology that this invented ground knows nothing about.
+
+## The Mediterranean example
+
+About five million years ago the Mediterranean was cut off from the Atlantic and
+mostly dried up. Then the Atlantic broke through at Gibraltar and refilled it, in what
+may have been a flood lasting months to a couple of years.
+
+The map is the whole basin, from the Atlantic to the Levant, at 1.4 km a sample, with
+heights drawn ten times taller than they are. The heights are today's (NOAA's ETOPO1),
+with Gibraltar closed by a land bridge that has one notch in it, 4 km wide and 30 m
+below sea level. The Atlantic is held at sea level. Press Q and it pours through the
+notch. The clock shows days of the water's own time. In one run the western basin was
+filling after about 12 days and most of the Mediterranean had filled by 130 days.
+
+The map in the lower right shows water in blue and dry ground in browns and reds, so
+you can watch the basins fill one after another. C shows the ground in level bands
+2 km thick, with a band edge at sea level, which helps in judging heights.
+
+**This is for looking at, not for predicting.** In particular:
+
+- **The water goes through the notch too fast.** The water model does not slow
+  shallow water down the way a real channel does, so the basin fills sooner than
+  it should.
+- **How fast the notch is cut is a guess.** It was raised until the cutting showed.
+- **The ground is today's.** Five million years of mud and salt are still on the sea
+  floor, and only the land bridge is invented.
+- **East-west distances are a little off away from 38 degrees north,** by up to 12%,
+  because the map is a plain grid of latitude and longitude.
+- **Rain does nothing here.** X changes the label and no water falls.
 
 ## layer-viz: the rock layers
 
@@ -130,44 +197,53 @@ boundaries are good to about 70 to 90 m and the lower three to about 120 to 170 
 ## If it runs slowly
 
 The full canyon needs a reasonably good graphics card. On a slower laptop, fly over one
-of the two regions from Project 12 instead. Open `scripts/main.gd` and move the `#` so that a
-region is the file that loads:
+of the two regions from Project 12 instead. Copy `examples/grand_canyon.cfg`, and in the
+copy change these lines:
 
-```gdscript
-# const DEM_FILE := "res://dem/gc_plateau.bin"
-const DEM_FILE := "res://dem/gc_dem_region1.bin"
+```
+dem_file = "res://dems/grand_canyon/gc_dem_region1.bin"
+erode = false
 ```
 
-Also set `ERODE` to `false` there: the erosion is set up for the full canyon only.
+Then name your copy as `EXAMPLE` in `scripts/main.gd`. The erosion is set up for the
+full canyon only. This has not been tried since the examples were made.
 
 Each region is 500 × 500 samples: 15 km on a side and about half a million triangles.
 
 ## Things to change
 
-All of these are constants near the top of a file.
+Settings in an example file, such as `examples/grand_canyon.cfg`:
+
+| To change | Setting |
+|---|---|
+| Which terrain loads | `dem_file` |
+| How much the heights are stretched (1.0 is real) | `exaggeration` |
+| Whether the ground is cut | `erode` |
+| Where the river comes in, and how much water it brings | `river_source`, `river_flow` |
+| How hard it rains while the rain is on, and how fast still water dries while it is off | `rain_mm_per_step` |
+| How fast water cuts, and the weakest flow that cuts | `erodibility`, `cut_threshold` |
+| Whether water runs off the west edge | `west_edge_open` |
+| How much of the west side is ocean, held at sea level | `ocean_cols` |
+| How long one step is, in simulated seconds | `time_step` |
+| Whether the clock shows days or millions of years | `clock_in_days` |
+
+Constants near the top of a file:
 
 | To change | File | Constant |
 |---|---|---|
-| Which terrain loads | `scripts/main.gd` | `DEM_FILE` |
-| How much the heights are stretched (1.0 is real; 2.6 is the Week 12 plotly look) | `scripts/main.gd` | `EXAGGERATION` |
 | The starting speed | `scripts/plane.gd` | `speed` |
 | The top speed | `scripts/plane.gd` | `MAX_SPEED` |
 | How quickly the plane pitches, rolls and turns | `scripts/plane.gd` | `PITCH_RATE`, `ROLL_RATE`, `BANK_TURN_RATE` |
 | The rock colours and the heights where the layers change | `shaders/terrain.gdshader` | the `layer(...)` lines |
-| Whether the ground is cut | `scripts/main.gd` | `ERODE` |
-| How much water the river brings | `scripts/main.gd` | `RIVER_FLOW` |
-| How hard it rains while the rain is on, and how fast still water dries while it is off | `scripts/main.gd` | `RAIN_MM_PER_STEP` |
-| How fast water cuts, and the weakest flow that cuts | `scripts/main.gd` | `ERODIBILITY`, `CUT_THRESHOLD` |
 | How hard each rock layer is and how steep it stands | `shaders/rain.glsl` | `rock_at` |
-| The shape of the starting plateau | `tools/make_plateau.py` | the constants at the top |
-| How deep the rain starts, with `ERODE` off | `scripts/main.gd` | `RAIN_METRES` |
-| How long one step is, in simulated seconds | `scripts/main.gd` | `TIME_STEP` |
+| The shape of a starting map | `tools/make_plateau.py`, `tools/make_noise_plateau.py`, `tools/make_mediterranean.py` | the constants at the top |
+| How deep the rain starts, with `erode` off | `scripts/main.gd` | `RAIN_METRES` |
 | How quickly the flow slows down | `scripts/main.gd` | `FRICTION` |
 | How deep water must be to show as a surface | `scripts/main.gd` | `SURFACE_METRES` |
 | The colour of the water | `shaders/water.gdshader` | `ALBEDO` |
 
-One Godot unit is one sample of the data, which is 30 m on the ground. East is +X,
-south is +Z and up is +Y.
+One Godot unit is one sample of the data: 30 m on the ground for the canyon, 1.4 km for
+the Mediterranean. East is +X, south is +Z and up is +Y.
 
 ## What is in the repository
 
@@ -175,6 +251,7 @@ south is +Z and up is +Y.
 |---|---|
 | `project.godot` | The Godot project file: open this one |
 | `scenes/main.tscn` | The scene Godot runs; it holds `scripts/main.gd` |
+| `examples/*.cfg` | The settings of each example |
 | `scripts/main.gd` | Loads the heights, builds the mesh in tiles, runs the water and the erosion, makes the clock and the controls panel |
 | `scripts/plane.gd` | The flying camera, the speed, altitude and heading panel, and the minimap |
 | `shaders/terrain.gdshader` | Colours the rock by height and steepness, on the graphics card |
@@ -183,15 +260,18 @@ south is +Z and up is +Y.
 | `shaders/water.gdshader` | Draws the water surface |
 | `scenes/layer_viz.tscn`, `scripts/layer_viz.gd` | layer-viz, the flythrough that shows the rock layers |
 | `shaders/layer_viz.gdshader`, `shaders/layer_wire.gdshader`, `shaders/layer_sheet.gdshader` | Colour the ground by layer and peel it; draw the outline; draw the boundary surfaces |
-| `dem/gc_layers.bin` | The six layer surfaces, made by `tools/fit_layers.py` |
+| `dems/grand_canyon/gc_layers.bin` | The six layer surfaces, made by `tools/fit_layers.py` |
 | `tools/fit_layers.py` | The Python script that estimates the layers from the steepness of the walls |
-| `dem/*.bin` | The heights, in a plain binary form that Godot can read |
-| `dem/*.tiff` | The same heights as the TIFF files from the course |
+| `dems/grand_canyon/*.bin` | The heights, in a plain binary form that Godot can read |
+| `dems/grand_canyon/*.tiff` | The same heights as the TIFF files from the course |
 | `tools/convert_dem.py` | The Python script that made the `.bin` files from the TIFFs |
-| `tools/make_plateau.py` | The Python script that made `dem/gc_plateau.bin`, the filled-in canyon |
+| `tools/make_plateau.py` | The Python script that made `dems/grand_canyon/gc_plateau.bin`, the filled-in canyon |
+| `tools/make_noise_plateau.py` | The Python script that made `dems/noise_plateau/noise_plateau.bin` |
+| `tools/make_mediterranean.py` | The Python script that made the Mediterranean map and its layers, in `dems/mediterranean/`, from NOAA's ETOPO1 heights, which it downloads to `dems/mediterranean/etopo/` |
+| `tools/make_gibraltar.py`, `dems/gibraltar/` | An earlier try: the strait alone, drawn by formula. No example uses it. |
 | `notes.md` | The prep notes and what was built in class |
 | `erosion-notes.md` | How the erosion was designed, what matched the real canyon and what did not |
 | `layer-notes.md` | How the rock layers were estimated, and how far to trust them |
-| `dem/gc_plateau.bin`, `dem/gc_river.bin` | The starting plateau and the river's course on it, made by `tools/make_plateau.py` |
+| `dems/grand_canyon/gc_plateau.bin`, `dems/grand_canyon/gc_river.bin` | The starting plateau and the river's course on it, made by `tools/make_plateau.py` |
 
 You do not need Python to run the flythrough; the `.bin` files are already here.

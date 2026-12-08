@@ -17,8 +17,8 @@ extends Node3D
 ##
 ## One Godot unit is one sample of the data: 30 m on the ground and 30 m of height.
 
-const DEM_FILE := "res://dem/gc_dem.bin"
-const LAYERS_FILE := "res://dem/gc_layers.bin"
+const DEM_FILE := "res://dems/grand_canyon/gc_dem.bin"
+const LAYERS_FILE := "res://dems/grand_canyon/gc_layers.bin"
 const TILE := 250                     # the terrain is built in tiles this many samples across
 const HEIGHT_SCALE := 1.0 / 300.0     # heights in the file are decimetres
 const OUTLINE_STEP := 5               # the outline of the peeled ground has a line every 150 m

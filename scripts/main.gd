@@ -1,26 +1,98 @@
 extends Node3D
-## Canyon flythrough: builds the Grand Canyon as a triangle mesh from elevation data.
+## Canyon flythrough: builds a landscape as a triangle mesh from elevation data, lets
+## you fly over it, and runs water over it that cuts the ground.
 ##
-## One Godot unit is one sample of the data: 30 m on the ground.
+## One Godot unit along the ground is one sample of the data.
 ## Column -> +X (east), row -> +Z (south), height -> +Y. North is -Z.
-
-## Which file to load. The plateau is the canyon filled back in, for the erosion to
-## cut; tools/make_plateau.py makes it. The others are the real ground: with one of
-## those, set ERODE to false. The regions are 500 x 500; the rest are 3000 x 2000.
-const DEM_FILE := "res://dem/gc_plateau.bin"
-# const DEM_FILE := "res://dem/gc_dem.bin"
-# const DEM_FILE := "res://dem/gc_dem_region1.bin"
-# const DEM_FILE := "res://dem/gc_dem_region2.bin"
-# const DEM_FILE := "res://dem/ridge.bin"
+##
+## Each example is a file of settings in examples/: its map and what happens on it.
+## EXAMPLE names the one that runs. To run another without editing this file:
+##     godot --path . -- --example=grand_canyon
+const EXAMPLE := "mediterranean"
 
 ## The terrain is built in square tiles this many samples on a side, one tile per
 ## frame, so it appears piece by piece. 250 keeps a tile under 65,536 vertices.
 const TILE := 250
 
-## Heights in the file are decimetres and a sample is 30 m, so value / 300 is true scale.
-const HEIGHT_SCALE := 1.0 / 300.0
-## 1.0 is the real canyon. 2.6 is the look of the Week 12 plotly page.
-const EXAGGERATION := 1.0
+## The settings an example file gives. Every one must be in the file, under the
+## heading shown here; load_example reads them into these variables.
+const SETTINGS := {
+	"map": ["dem_file", "layers_file", "sample_metres", "file_step_metres", "file_datum_metres", "exaggeration"],
+	"water": ["time_step", "ocean_cols", "west_edge_open", "river_source", "river_flow", "river_file",
+		"rain_mm_per_step"],
+	"erosion": ["erode", "erodibility", "cut_threshold", "most_cut_metres", "base_level_metres", "one_rock_slope"],
+	"clock": ["clock_in_days", "years_per_step"],
+	"camera": ["camera_target"],
+}
+
+# --- map ---
+## The file of ground heights, in the layout tools/convert_dem.py writes.
+var dem_file := ""
+## The rock layers: six surfaces on a coarse grid, in the layout tools/fit_layers.py
+## writes. Both the erosion and the layer colouring use them.
+var layers_file := ""
+## The distance on the ground from one sample to the next, in metres.
+var sample_metres := 30.0
+## A height in the file is a count of steps above a datum: metres above sea level are
+## value x file_step_metres - file_datum_metres.
+var file_step_metres := 0.1
+var file_datum_metres := 0.0
+## How much taller the ground is drawn than it is. 1.0 is true scale. Only the
+## picture changes: the water and the erosion work in true metres.
+var exaggeration := 1.0
+
+# --- water ---
+## Seconds of simulated time in one step. Waves cross a sample in about
+## sqrt(sample_metres / 9.81) seconds, and a step must be well under that.
+var time_step := 0.5
+## The ocean: every sample in this many columns from the west edge that is below sea
+## level holds water up to sea level, at the start and for good, however much runs
+## out of it. 0 is no ocean.
+var ocean_cols := 0
+## True: water runs off the west edge of the map, and cuts a notch where it leaves.
+## False: the west edge is a wall, like the other three.
+var west_edge_open := true
+## Where a river comes in (column, row), and how much water it brings, in cubic
+## metres a second. 0 is no river.
+var river_source := Vector2i.ZERO
+var river_flow := 0.0
+## A file of the river's course. The simulation starts with water lying along it,
+## SEED_METRES deep, so the river is in place from the first step. With no file ("")
+## the map starts dry but for the ocean.
+var river_file := ""
+## The rain, which X switches on and off. While it is on, this many millimetres of
+## depth fall on every sample each step, and nothing dries. While it is off, still
+## water dries up at the same rate, so what N steps of rain put on flat ground is gone
+## after N dry steps. Moving water never dries (see rain.glsl). 0 is no rain and no
+## drying.
+var rain_mm_per_step := 0.0
+
+# --- erosion ---
+## True: the flowing water cuts the ground.
+## False: the ground never changes, and the water is one fall of rain, RAIN_METRES deep.
+var erode := true
+## How fast flowing water cuts ordinary rock, the weakest flow that cuts at all, and
+## the most that can be cut in one step, in metres.
+var erodibility := 1.0
+var cut_threshold := 0.00005
+var most_cut_metres := 0.03
+## The ground is never cut below this height, in metres above sea level.
+var base_level_metres := 0.0
+## Above 0: the rock is all one kind, as hard as ordinary rock, and this is the
+## steepest slope it stands at, as rise over run; the layers then only colour the
+## ground. 0: each layer has its own hardness and slope (rock_at in rain.glsl).
+var one_rock_slope := 0.0
+
+# --- clock ---
+## True: the clock shows the water's own time, in days.
+## False: it shows millions of years, calling each step years_per_step years. That is
+## a label, not physics.
+var clock_in_days := false
+var years_per_step := 100.0
+
+# --- camera ---
+## The sample (column, row) the plane starts out looking at, from 100 samples to its west.
+var camera_target := Vector2i.ZERO
 
 var cols := 0
 var rows := 0
@@ -36,13 +108,14 @@ var layer_cols := 0
 var layer_rows := 0
 var layers_upper := PackedByteArray()
 var layers_lower := PackedByteArray()
-var raining := false                      # V switches the rain on and off
-var layer_colouring := false              # B switches the terrain between rock colours and layer colours
+var raining := false                      # X switches the rain on and off
+var layer_colouring := false              # C switches the terrain between rock colours and layer colours
 
 
 func _ready() -> void:
 	var start := Time.get_ticks_msec()
-	load_heights(DEM_FILE)
+	load_example()
+	load_heights(dem_file)
 	load_layers()
 	print("%d x %d samples loaded in %d ms" % [cols, rows, Time.get_ticks_msec() - start])
 	RenderingServer.call_on_render_thread(setup_rain)
@@ -58,13 +131,36 @@ func _ready() -> void:
 		save_screenshot()
 
 
+## Reads the example's settings from its file in examples/. The example is EXAMPLE,
+## or the name given on the command line as --example=name.
+func load_example() -> void:
+	var example := EXAMPLE
+	for argument in OS.get_cmdline_user_args():
+		if argument.begins_with("--example="):
+			example = argument.trim_prefix("--example=")
+	var path := "res://examples/%s.cfg" % example
+	var file := ConfigFile.new()
+	assert(file.load(path) == OK, "cannot read " + path)
+	for section in SETTINGS:
+		for setting in SETTINGS[section]:
+			assert(file.has_section_key(section, setting), "%s has no %s under [%s]" % [path, setting, section])
+			var value: Variant = file.get_value(section, setting)
+			assert(typeof(value) == typeof(get(setting)),
+				"%s: %s should be written like %s" % [path, setting, var_to_str(get(setting))])
+			set(setting, value)
+	for section in file.get_sections():
+		for setting in file.get_section_keys(section):
+			assert(setting in SETTINGS.get(section, []), "%s: [%s] %s is not a setting" % [path, section, setting])
+	print("example: ", example)
+
+
 ## Builds the terrain one tile per frame, nearest the plane first.
 ## Neighbouring tiles share their edge samples, so there are no gaps.
 func build_terrain() -> void:
 	# One material for every tile: the shader colours the rock by height and steepness.
 	var material := terrain_material
 	material.shader = preload("res://shaders/terrain.gdshader")
-	material.set_shader_parameter("metres_per_unit", 30.0 / EXAGGERATION)
+	material.set_shader_parameter("metres_per_unit", sample_metres / exaggeration)
 	material.set_shader_parameter("ground", ground_texture)
 	give_layers_to(material)
 	# The water surface is the same mesh again, raised by the depth of the water.
@@ -73,7 +169,7 @@ func build_terrain() -> void:
 	water_material.set_shader_parameter("depth", water_texture)
 	water_material.set_shader_parameter("ground", ground_texture)
 	water_material.set_shader_parameter("surface_metres", SURFACE_METRES)
-	water_material.set_shader_parameter("metres_per_unit", 30.0 / EXAGGERATION)
+	water_material.set_shader_parameter("metres_per_unit", sample_metres / exaggeration)
 
 	var corners: Array[Vector2i] = []
 	for row0 in range(0, rows - 1, TILE):
@@ -100,10 +196,11 @@ func build_terrain() -> void:
 		await get_tree().process_frame
 
 
-## Reads the rock layers of dem/gc_layers.bin, which tools/fit_layers.py makes. Both
+## Reads the rock layers of layers_file. Both
+## Reads the rock layers of layers_file. Both
 ## the erosion and the layer colouring use them.
 func load_layers() -> void:
-	var file := FileAccess.open("res://dem/gc_layers.bin", FileAccess.READ)
+	var file := FileAccess.open(layers_file, FileAccess.READ)
 	layer_cols = file.get_32()
 	layer_rows = file.get_32()
 	var count := file.get_32()
@@ -118,9 +215,9 @@ func load_layers() -> void:
 	lower.resize(size * 2)
 	for i in size:
 		for n in 4:
-			upper[i * 4 + n] = surfaces[n][i] / 30.0 * EXAGGERATION
-		lower[i * 2] = surfaces[4][i] / 30.0 * EXAGGERATION
-		lower[i * 2 + 1] = surfaces[5][i] / 30.0 * EXAGGERATION
+			upper[i * 4 + n] = surfaces[n][i] / sample_metres * exaggeration
+		lower[i * 2] = surfaces[4][i] / sample_metres * exaggeration
+		lower[i * 2 + 1] = surfaces[5][i] / sample_metres * exaggeration
 	layers_upper = upper.to_byte_array()
 	layers_lower = lower.to_byte_array()
 
@@ -146,62 +243,33 @@ func load_heights(path: String) -> void:
 	var raw := file.get_buffer(cols * rows * 2)
 	heights.resize(cols * rows)
 	for i in cols * rows:
-		heights[i] = raw.decode_u16(i * 2) * HEIGHT_SCALE * EXAGGERATION
+		var metres := raw.decode_u16(i * 2) * file_step_metres - file_datum_metres
+		heights[i] = metres / sample_metres * exaggeration
 		lowest = minf(lowest, heights[i])
 		highest = maxf(highest, heights[i])
 
 
 ## The water: a second height map holding the depth of water on every sample. It lives
 ## on the graphics card, and rain.glsl moves the water downhill one step at a time.
-## With ERODE on, the flowing water also cuts the ground, and the canyon forms.
+## With erode on, the flowing water also cuts the ground, and the canyon forms.
 
-## True: start dry, with a river and wet periods, and let the water cut the ground.
-## False: the ground never changes, and the water is one fall of rain, RAIN_METRES deep.
-const ERODE := true
-## How deep the rain is at the start, everywhere at once, when ERODE is false.
+## How deep the rain is at the start, everywhere at once, when erode is false.
 const RAIN_METRES := 10.0
-## The years one step stands for on the clock when ERODE is on. This is a label, not
-## physics: the water moves as water does, in seconds, and the cutting is sped up to match.
-const YEARS_PER_STEP := 100.0
-## Where the river comes in (column, row), and how much water it brings, in cubic
-## metres a second. The real Colorado carries about 500; this is a far bigger river,
-## so that it shows from the air.
-const RIVER_SOURCE := Vector2i(2829, 1950)
-const RIVER_FLOW := 2000.0
-## The simulation starts with water lying along the river's course, this deep in
-## metres and this many samples either side of the course, so the river is in place
-## from the first step. tools/make_plateau.py traces the course.
-const RIVER_FILE := "res://dem/gc_river.bin"
+## The depth of the water laid along the river's course at the start, in metres, and
+## how many samples either side of the course it covers.
 const SEED_METRES := 8.0
 const SEED_HALF_WIDTH := 1
-## The rain, which V switches on and off. While it is on, this many millimetres of
-## depth fall on every sample each step, and nothing dries. While it is off, still
-## water dries up at the same rate, so what N steps of rain put on flat ground is gone
-## after N dry steps. Moving water never dries (see rain.glsl). The numbers are chosen
-## for how it looks, not from physics, and are far more than real rain.
-const RAIN_MM_PER_STEP := 0.25
-## How fast flowing water cuts ordinary rock, the weakest flow that cuts at all, and
-## the most that can be cut in one step, in metres.
-const ERODIBILITY := 1.0
-const CUT_THRESHOLD := 0.00005
-const MOST_CUT_METRES := 0.03
-## The ground is never cut below this height, in metres: sea level.
-const BASE_LEVEL_METRES := 0.0
 ## The meshes are drawn this far outside their first shape, in Godot units, because
 ## the ground sinks and the water rises after they are made.
-const CULL_MARGIN := 70.0
-## Seconds of simulated time in one step.
-const TIME_STEP := 0.5
-## Gravity, in Godot units a second squared: 9.81 m/s^2, with 30 m to a unit.
-const GRAVITY := 9.81 / 30.0
+const CULL_MARGIN := 300.0
 ## The fraction of the flow lost to friction each step, so waves die down.
 const FRICTION := 0.005
 ## Water deeper than this is drawn as a surface; thinner water is not drawn at all.
 const SURFACE_METRES := 0.2
 ## The speeds the Left and Right arrows step through, in steps per second.
-const SPEEDS: Array[int] = [1, 2, 5, 10, 30, 60, 120, 300, 600, 1200]
+const SPEEDS: Array[int] = [1, 2, 5, 10, 30, 60, 120, 300, 600, 1200, 3000]
 ## No more than this many steps in one frame, so the picture keeps moving.
-const MOST_STEPS_PER_FRAME := 40
+const MOST_STEPS_PER_FRAME := 200
 
 var rd: RenderingDevice
 var ground_rd: RID
@@ -220,7 +288,8 @@ var running := false   # the water starts stopped; Q starts and stops it
 var rain_step := 0
 var speed_index := 5
 var step_clock := 0.0
-var clock_time := Label.new()    # the simulated time, large, in the panel top right
+var controls_panel := PanelContainer.new()   # the list of keys, top left; Tab hides and shows it
+var clock_time := Label.new()    # the simulated time, large, in the panel bottom left
 var clock_state := Label.new()   # running or paused, and the speed
 var clock_step := Label.new()    # the step count
 
@@ -289,54 +358,63 @@ func make_image(format: int, data: PackedByteArray) -> RID:
 	return rd.texture_create(texture_format, RDTextureView.new(), contents)
 
 
-## The water at the start, in Godot units. With ERODE on: water along the river's
+## The water at the start, in Godot units. With erode on: water along the river's
 ## course and none anywhere else. Without: the same depth of rain on every sample.
 func first_water() -> PackedByteArray:
 	var depths := PackedFloat32Array()
 	depths.resize(cols * rows)
-	if not ERODE:
-		depths.fill(RAIN_METRES / 30.0 * EXAGGERATION)
+	if not erode:
+		depths.fill(RAIN_METRES / sample_metres * exaggeration)
 		return depths.to_byte_array()
-	var file := FileAccess.open(RIVER_FILE, FileAccess.READ)
+	# The ocean starts full.
+	for row in rows:
+		for col in mini(ocean_cols, cols):
+			depths[row * cols + col] = maxf(0.0, -heights[row * cols + col])
+	if river_file.is_empty():
+		return depths.to_byte_array()
+	var file := FileAccess.open(river_file, FileAccess.READ)
 	for n in file.get_32():
 		var col := file.get_16()
 		var row := file.get_16()
 		for r in range(maxi(row - SEED_HALF_WIDTH, 1), mini(row + SEED_HALF_WIDTH, rows - 2) + 1):
 			for c in range(maxi(col - SEED_HALF_WIDTH, 1), mini(col + SEED_HALF_WIDTH, cols - 2) + 1):
-				depths[r * cols + c] = SEED_METRES / 30.0 * EXAGGERATION
+				depths[r * cols + c] = SEED_METRES / sample_metres * exaggeration
 	return depths.to_byte_array()
 
 
 ## Runs on the render thread: moves the water the given number of steps, with rain
-## falling or not. With ERODE on, each step also cuts the ground.
+## falling or not. With erode on, each step also cuts the ground.
 func run_rain_steps(count: int, rain_falls: bool) -> void:
-	var units := EXAGGERATION / 30.0   # Godot units of height in a metre
+	var units := exaggeration / sample_metres   # Godot units of height in a metre
 	var params := PackedByteArray()
-	params.resize(64)
+	params.resize(80)
 	params.encode_s32(0, cols)
 	params.encode_s32(4, rows)
-	params.encode_float(12, TIME_STEP)
-	params.encode_float(16, GRAVITY)
+	params.encode_float(12, time_step)
+	params.encode_float(16, 9.81 / sample_metres)   # gravity, in Godot units a second squared
 	params.encode_float(20, FRICTION)
 	# It either rains or dries, never both.
-	var rain := RAIN_MM_PER_STEP / 1000.0 * units
+	var rain := rain_mm_per_step / 1000.0 * units
 	params.encode_float(24, 0.0 if rain_falls else rain)
 	params.encode_float(28, rain if rain_falls else 0.0)
-	params.encode_s32(32, RIVER_SOURCE.x)
-	params.encode_s32(36, RIVER_SOURCE.y)
-	if ERODE:
+	params.encode_s32(32, river_source.x)
+	params.encode_s32(36, river_source.y)
+	if erode:
 		# The river's water is spread over the 21 samples within 2.5 of the source.
-		# A sample is 30 m square, so 900 square metres.
-		params.encode_float(40, RIVER_FLOW * TIME_STEP / 900.0 / 21.0 * units)
-		params.encode_float(44, ERODIBILITY)
-	params.encode_float(48, CUT_THRESHOLD)
-	params.encode_float(52, MOST_CUT_METRES * units)
+		params.encode_float(40, river_flow * time_step / (sample_metres * sample_metres) / 21.0 * units)
+		params.encode_float(44, erodibility)
+	params.encode_float(48, cut_threshold)
+	params.encode_float(52, most_cut_metres * units)
 	# Water runs off the west edge of the map, and off any other edge sample down at
-	# the base level. Without ERODE that is every edge sample, as the base level is
+	# the base level. Without erode that is every edge sample, as the base level is
 	# then above all the ground.
-	params.encode_float(56, BASE_LEVEL_METRES * units + 0.001 if ERODE else 1e9)
-	params.encode_float(60, 30.0 / EXAGGERATION)
-	var passes := 3 if ERODE else 2
+	params.encode_float(56, base_level_metres * units + 0.001 if erode else 1e9)
+	params.encode_float(60, sample_metres / exaggeration)
+	params.encode_float(64, sample_metres)
+	params.encode_float(68, one_rock_slope)
+	params.encode_s32(72, ocean_cols)
+	params.encode_s32(76, 1 if west_edge_open else 0)
+	var passes := 3 if erode else 2
 	var list := rd.compute_list_begin()
 	rd.compute_list_bind_compute_pipeline(list, rain_pipeline)
 	rd.compute_list_bind_uniform_set(list, rain_uniforms, 0)
@@ -371,8 +449,9 @@ func reset_rain() -> void:
 
 
 ## Q starts and stops the water. E puts everything back and stops, as at the start.
-## V switches the rain on and off. B switches the ground's colouring.
+## X switches the rain on and off. C switches the ground's colouring.
 ## The Left and Right arrows make the simulation slower and faster.
+## Tab hides and shows the panel of controls.
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey and event.pressed and not event.echo):
 		return
@@ -385,9 +464,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			RenderingServer.call_on_render_thread(reset_rain)
 			rain_step = 0
 			step_clock = 0.0
-		KEY_V:
-			raining = ERODE and not raining
-		KEY_B:
+		KEY_TAB:
+			controls_panel.visible = not controls_panel.visible
+		KEY_X:
+			raining = erode and not raining
+		KEY_C:
 			layer_colouring = not layer_colouring
 			terrain_material.set_shader_parameter("show_layers", layer_colouring)
 		KEY_LEFT:
@@ -407,7 +488,7 @@ func _process(delta: float) -> void:
 	update_clock()
 
 
-## The controls panel in the top left, and the clock panel in the top right showing
+## The controls panel in the top left, and the clock panel in the bottom left showing
 ## how far the simulation has run.
 func add_rain_hud() -> void:
 	var layer := CanvasLayer.new()
@@ -425,7 +506,9 @@ func add_rain_hud() -> void:
 	column.custom_minimum_size.x = 300
 	panel.add_child(column)
 	var caption := Label.new()
-	caption.text = "MILLIONS OF YEARS" if ERODE else "SIMULATED HOURS"
+	caption.text = "SIMULATED HOURS"
+	if erode:
+		caption.text = "SIMULATED DAYS" if clock_in_days else "MILLIONS OF YEARS"
 	for label in [caption, clock_time, clock_state, clock_step]:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		column.add_child(label)
@@ -435,14 +518,15 @@ func add_rain_hud() -> void:
 	clock_state.add_theme_font_size_override("font_size", 22)
 	clock_step.add_theme_font_size_override("font_size", 22)
 	clock_step.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
-	panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 24)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 24)
+	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	update_clock()
 
 
-## A small panel listing every key, in two groups: flying and water.
+## A small panel listing every key, in two groups: flying and water. Tab hides and
+## shows it.
 func add_controls_panel(layer: CanvasLayer) -> void:
-	var panel := PanelContainer.new()
+	var panel := controls_panel
 	var box := StyleBoxFlat.new()
 	box.bg_color = Color(0, 0, 0, 0.6)
 	box.set_corner_radius_all(10)
@@ -463,13 +547,14 @@ func add_controls_panel(layer: CanvasLayer) -> void:
 		["Space", "level off"],
 		["R", "back to the start"],
 		["", ""],
-		["EROSION" if ERODE else "WATER", ""],
+		["EROSION" if erode else "WATER", ""],
 		["Q", "start / stop"],
 		["E", "reset"],
-		["V", "rain on / off"],
-		["B", "rock colours / layer colours"],
+		["X", "rain on / off"],
+		["C", "rock colours / layer colours"],
 		["Left / Right", "slower / faster"],
 		["", ""],
+		["Tab", "hide / show this panel"],
 		["Esc", "quit"],
 	]
 	for row in rows:
@@ -488,22 +573,25 @@ func add_controls_panel(layer: CanvasLayer) -> void:
 
 
 ## The clock: the time, whether the simulation is running and how fast, and the step
-## count. With ERODE on the time is in millions of years, and the last line says
+## count. With erode on the time is in millions of years, and the last line says
 ## whether it is a wet period; without, the time is the water's own, in hours.
 func update_clock() -> void:
 	var speed := SPEEDS[speed_index]
 	var state := "RUNNING" if running else "STOPPED"
-	if ERODE:
-		clock_time.text = "%.2f Myr" % (rain_step * YEARS_PER_STEP / 1e6)
+	if erode:
+		if clock_in_days:
+			clock_time.text = "%.1f d" % (rain_step * time_step / 86400.0)
+		else:
+			clock_time.text = "%.2f Myr" % (rain_step * years_per_step / 1e6)
 		clock_state.text = "%s   %d steps/s" % [state, speed]
 		clock_step.text = "%s   step %s" % [
 			"RAINING" if raining else "dry", format_thousands(rain_step)]
 		clock_step.add_theme_color_override("font_color",
 			Color(0.6, 0.85, 1.0) if raining else Color(0.75, 0.75, 0.75))
 	else:
-		clock_time.text = "%.1f h" % (rain_step * TIME_STEP / 3600.0)
+		clock_time.text = "%.1f h" % (rain_step * time_step / 3600.0)
 		clock_state.text = "%s   %d steps/s  (%dx real time)" % [
-			state, speed, roundi(speed * TIME_STEP)]
+			state, speed, roundi(speed * time_step)]
 		clock_step.text = "step %s" % format_thousands(rain_step)
 	clock_state.add_theme_color_override("font_color",
 		Color(0.5, 1.0, 0.5) if running else Color(1.0, 0.8, 0.3))
@@ -585,22 +673,19 @@ func add_light() -> void:
 	add_child(world)
 
 
-## Where the river leaves the map (column, row), on the west edge. The water cuts a
-## notch there.
-const NOTCH := Vector2i(0, 1721)
-
-## The plane starts off the map, 3 km west of where the river leaves and 1,200 m above
-## the plateau there, looking down at that spot. It starts at rest: Up arrow to move.
+## The plane starts 100 samples west of camera_target and 1,200 m above the ground
+## there, looking down at that spot. It starts at rest: Up arrow to move.
 func add_camera() -> void:
 	var plane := Camera3D.new()
 	plane.set_script(preload("res://scripts/plane.gd"))
-	var edge_height := height_at(NOTCH.x, NOTCH.y)
-	plane.position = Vector3(NOTCH.x - 100.0, edge_height + 1200.0 / 30.0 * EXAGGERATION, NOTCH.y)
-	var looking_at := Vector3(NOTCH.x, edge_height - 300.0 / 30.0 * EXAGGERATION, NOTCH.y)
+	var edge_height := height_at(camera_target.x, camera_target.y)
+	plane.position = Vector3(camera_target.x - 100.0, edge_height + 1200.0 / sample_metres * exaggeration, camera_target.y)
+	var looking_at := Vector3(camera_target.x, edge_height - 300.0 / sample_metres * exaggeration, camera_target.y)
 	plane.basis = Basis.looking_at(looking_at - plane.position, Vector3.UP)
 	plane.speed = 0.0
 	plane_start = plane.position
-	plane.metres_per_unit_up = 30.0 / EXAGGERATION
+	plane.metres_per_unit_up = sample_metres / exaggeration
+	plane.metres_per_unit_along = sample_metres
 	plane.minimap_texture = ground_texture
 	plane.minimap_material = make_minimap_material()
 	plane.map_size = Vector2(cols, rows)
@@ -609,19 +694,40 @@ func add_camera() -> void:
 
 ## The minimap shows the ground heights straight from the graphics card, so it
 ## changes as the ground is cut. minimap.gdshader turns a height into a colour:
-## low ground blue, high ground red, like the RdBu_r colormap of the Week 5 notebook.
-## The lowest colour is the base level when ERODE is on, as the ground can sink to it.
+## low ground dark brown, high ground red, and water blue over it.
+## The lowest colour is the base level when erode is on, as the ground can sink to it.
 func make_minimap_material() -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://shaders/minimap.gdshader")
 	var floor_height := lowest
-	if ERODE:
-		floor_height = minf(lowest, BASE_LEVEL_METRES / 30.0 * EXAGGERATION)
+	if erode:
+		floor_height = minf(lowest, base_level_metres / sample_metres * exaggeration)
 	material.set_shader_parameter("lowest", floor_height)
 	material.set_shader_parameter("highest", highest)
 	material.set_shader_parameter("water", water_texture)
-	material.set_shader_parameter("water_shows", SURFACE_METRES / 30.0 * EXAGGERATION)
+	material.set_shader_parameter("water_shows", SURFACE_METRES / sample_metres * exaggeration)
 	return material
+
+
+## Runs on the render thread: prints the ground now, the ground at the start and the
+## water depth, in metres, along the row of camera_target for 12 samples either side of it.
+## With --probe as well as --shot.
+func probe() -> void:
+	var ground := rd.texture_get_data(ground_rd, 0).to_float32_array()
+	var water := rd.texture_get_data(water_rd, 0).to_float32_array()
+	var metres := sample_metres / exaggeration
+	var most_cut := 0.0
+	var cut_samples := 0
+	for i in cols * rows:
+		var cut := (heights[i] - ground[i]) * metres
+		if cut > 0.01:
+			cut_samples += 1
+		most_cut = maxf(most_cut, cut)
+	print("step %d: %d samples cut more than 1 cm, the most by %.2f m" % [rain_step, cut_samples, most_cut])
+	for col in range(camera_target.x - 12, camera_target.x + 13):
+		var i := camera_target.y * cols + col
+		print("col %d: ground %.1f m (was %.1f), water %.1f m deep" % [
+			col, ground[i] * metres, heights[i] * metres, water[i] * metres])
 
 
 ## For checking the picture from the command line: godot --path . -- --shot
@@ -635,6 +741,8 @@ func save_screenshot() -> void:
 				RenderingServer.call_on_render_thread(run_rain_steps.bind(count, raining))
 				rain_step += count
 				await get_tree().process_frame
+	if "--probe" in OS.get_cmdline_user_args():
+		RenderingServer.call_on_render_thread(probe)
 	for n in 10:
 		await get_tree().process_frame
 	await RenderingServer.frame_post_draw

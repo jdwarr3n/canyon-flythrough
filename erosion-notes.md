@@ -1,8 +1,10 @@
 # Erosion notes
 
 How the erosion simulation on the `erosion` branch was designed, and why it ended up
-the way it did. It was built on 2026-12-05, two days after the class demo, by trying
-things, looking at them, and changing the rules that did not work.
+the way it did. Most of this is about the Grand Canyon example; "Other landscapes",
+near the end, covers the two added later. It was built on 2026-12-05, two days after
+the class demo, by trying things, looking at them, and changing the rules that did
+not work.
 
 ## The short version
 
@@ -22,11 +24,11 @@ places are marked below.
 
 | Piece | What it is | Where |
 |---|---|---|
-| The plateau | The starting ground: the canyon filled in | `tools/make_plateau.py`, `dem/gc_plateau.bin` |
-| The river's course | Where water lies at the start | `tools/make_plateau.py`, `dem/gc_river.bin` |
+| The plateau | The starting ground: the canyon filled in | `tools/make_plateau.py`, `dems/grand_canyon/gc_plateau.bin` |
+| The river's course | Where water lies at the start | `tools/make_plateau.py`, `dems/grand_canyon/gc_river.bin` |
 | The water | Depth of water on every sample, moved by the virtual pipes model | `shaders/rain.glsl`, passes 0 and 1 |
 | The cutting | The ground lowered under flowing water, and walls that fall back | `shaders/rain.glsl`, pass 2 |
-| The rock layers | Six layers with different strengths, estimated from the real canyon | `tools/fit_layers.py`, `dem/gc_layers.bin`; see [layer-notes.md](layer-notes.md) |
+| The rock layers | Six layers with different strengths, estimated from the real canyon | `tools/fit_layers.py`, `dems/grand_canyon/gc_layers.bin`; see [layer-notes.md](layer-notes.md) |
 | The way out | The open west edge, where leaving water cuts the notch | `shaders/rain.glsl`, pass 1 |
 
 The water model is the one from the class follow-up and is described in
@@ -121,7 +123,7 @@ With these layers the inner gorge came out right. Over the first 400 m above the
 river, the simulated walls stand at 51–55°, against 53–57° in the real canyon.
 
 The terrain's rock colours use the same six layers, so a change of colour on a wall is
-a change of rock. The B key shows the plain layer colours of layer-viz instead.
+a change of rock. The C key shows the plain layer colours of layer-viz instead.
 
 One mismatch remains: the layers hang from the real canyon's rim surface, but the
 simulation starts from the invented plateau, which is 400–700 m lower than the real
@@ -150,7 +152,7 @@ the 3 cm limit, and given enough time it reaches sea level.
 
 ## Rain
 
-The V key switches rain on and off.
+The X key switches rain on and off.
 
 - **Rain on:** 0.25 mm of depth falls on every sample each step, and nothing dries.
 - **Rain off:** still water dries at the same rate. So rain on flat ground is gone
@@ -206,15 +208,83 @@ slopes are from a run with both.
 - **Not measured since the last changes.** The open edge, the minimum slope and the
   rain were judged by eye. The table above predates them.
 
+## Other landscapes
+
+Added on 2026-12-07. The settings moved out of `scripts/main.gd` into one file per
+example in `examples/`, and two landscapes were added to the canyon.
+
+### The noise plateau
+
+Random noise, at most 30 m high, on a plain that falls 250 m from east to west. No
+print of a real canyon, no hollows filled in, and no water at the start.
+
+- **A river from the middle of the east edge** found its own way across and cut a
+  canyon, in about 4 to 10 million years on the clock over two runs. So the river's
+  course in the canyon example did not have to be put in by hand for a river to form.
+- **With rain as well,** four main rivers ran west side by side, and the first had one
+  good-sized side stream.
+- **Rain alone, with no river,** cut badlands.
+
+A first version had the river's course traced in advance and water laid along it.
+That decided where the river ran, which was the thing the run was meant to find out.
+It was taken out.
+
+### The Mediterranean
+
+The whole basin at 1.37 km a sample, from today's heights (ETOPO1), to watch the
+Atlantic flood it through Gibraltar.
+
+What had to change, since everything had assumed 30 m samples:
+
+- **The size of a sample is a setting,** and so are the units of the height file.
+  Gravity, the river's inflow, the slopes in the cutting rules and the plane's speed
+  readout all use it.
+- **The time step is 3 seconds,** not half a second. Waves cross a bigger sample more
+  slowly, so a step can be longer.
+- **All four edges are walls.** The west edge can still be opened, per example.
+- **An ocean.** Every sample below sea level in the 255 columns nearest the west edge
+  is held full to sea level, whatever runs out of it. Filling the Atlantic side from
+  one source would have taken about 914,000 km3 of water before any spilled.
+- **A land bridge with a notch.** A ridge across the strait with its crest at +20 m,
+  and a notch 3 samples wide down to -30 m where the strait is deepest today.
+- **One kind of rock,** standing at up to 45 degrees. The six layers are level bands
+  2 km thick with a boundary at sea level, and only colour the ground.
+- **Heights drawn 10 times too tall.** At 30 times the mountains were needles. The
+  water and the cutting work in true metres, so this changes only the picture.
+
+What was seen: with the first guess at the cutting rate, the notch was cut 0.5 m in a
+day, far too little to see. With the rate raised 20 times, the western basin was
+filling after about 12 days and most of the Mediterranean had filled by 130 days.
+
+What is wrong with it:
+
+- **Shallow water runs too fast.** The pipes model does not limit the flow by the
+  depth of the water, so water crosses the sill at about one sample a step, many
+  times faster than a real channel would carry it. The fill times are too short.
+- **The cutting rate is a guess,** and at most 1 mm is cut in a step, 29 m a day.
+- **The ground is today's,** with the sediment and salt laid down since.
+- **The map is a plain latitude-longitude grid.** Every sample is treated as 1.37 km
+  square, which is right at 38 degrees north. East-west distances are 10% short at
+  the south edge and 12% long at the north edge.
+- **No rain and no drying.**
+
 ## Settings worth trying
+
+In an example's file in `examples/`:
+
+| To change | Setting |
+|---|---|
+| How much water the river brings | `river_flow` |
+| How hard it rains, and how fast still water dries | `rain_mm_per_step` |
+| How fast water cuts, and the weakest flow that cuts | `erodibility`, `cut_threshold` |
+| The most cut in one step | `most_cut_metres` |
+| How low the ground can be cut | `base_level_metres` |
+| Whether the rock is one kind or the six layers | `one_rock_slope` |
+
+In the code:
 
 | To change | File | Setting |
 |---|---|---|
-| How much water the river brings | `scripts/main.gd` | `RIVER_FLOW` |
-| How hard it rains, and how fast still water dries | `scripts/main.gd` | `RAIN_MM_PER_STEP` |
-| How fast water cuts, and the weakest flow that cuts | `scripts/main.gd` | `ERODIBILITY`, `CUT_THRESHOLD` |
-| The most cut in one step | `scripts/main.gd` | `MOST_CUT_METRES` |
-| How low the ground can be cut | `scripts/main.gd` | `BASE_LEVEL_METRES` |
 | How thin water can be and still be drawn | `scripts/main.gd` | `SURFACE_METRES` |
 | Each layer's hardness and steepest slope | `shaders/rain.glsl` | `rock_at` |
 | The gentlest slope a river bed can be cut to | `shaders/rain.glsl` | `LEAST_SLOPE` |
