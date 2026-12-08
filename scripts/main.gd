@@ -68,8 +68,9 @@ var river_file := ""
 var rain_mm_per_step := 0.0
 
 # --- erosion ---
-## True: the flowing water cuts the ground.
-## False: the ground never changes, and the water is one fall of rain, RAIN_METRES deep.
+## Whether the flowing water cuts the ground at the start. Z switches the cutting on
+## and off while it runs. With it off the ground never changes; the water, the river
+## and the rain go on as before.
 var erode := true
 ## How fast flowing water cuts ordinary rock, the weakest flow that cuts at all, and
 ## the most that can be cut in one step, in metres.
@@ -109,6 +110,7 @@ var layer_rows := 0
 var layers_upper := PackedByteArray()
 var layers_lower := PackedByteArray()
 var raining := false                      # X switches the rain on and off
+var eroding := true                       # Z switches the cutting on and off; an example's erode sets it at the start
 var layer_colouring := false              # C switches the terrain between rock colours and layer colours
 
 
@@ -148,6 +150,7 @@ func load_example() -> void:
 			assert(typeof(value) == typeof(get(setting)),
 				"%s: %s should be written like %s" % [path, setting, var_to_str(get(setting))])
 			set(setting, value)
+	eroding = erode
 	for section in file.get_sections():
 		for setting in file.get_section_keys(section):
 			assert(setting in SETTINGS.get(section, []), "%s: [%s] %s is not a setting" % [path, section, setting])
@@ -251,10 +254,8 @@ func load_heights(path: String) -> void:
 
 ## The water: a second height map holding the depth of water on every sample. It lives
 ## on the graphics card, and rain.glsl moves the water downhill one step at a time.
-## With erode on, the flowing water also cuts the ground, and the canyon forms.
+## While the cutting is on, the flowing water also cuts the ground.
 
-## How deep the rain is at the start, everywhere at once, when erode is false.
-const RAIN_METRES := 10.0
 ## The depth of the water laid along the river's course at the start, in metres, and
 ## how many samples either side of the course it covers.
 const SEED_METRES := 8.0
@@ -288,10 +289,9 @@ var running := false   # the water starts stopped; Q starts and stops it
 var rain_step := 0
 var speed_index := 5
 var step_clock := 0.0
-var controls_panel := PanelContainer.new()   # the list of keys, top left; Tab hides and shows it
+var controls_panel := PanelContainer.new()   # the flying keys, top left; Tab hides and shows it
 var clock_time := Label.new()    # the simulated time, large, in the panel bottom left
-var clock_state := Label.new()   # running or paused, and the speed
-var clock_step := Label.new()    # the step count
+var state_values := {}           # the labels showing each simulation control's state, by name
 
 
 ## Runs on the render thread: compiles rain.glsl and puts the ground and the water
@@ -358,14 +358,11 @@ func make_image(format: int, data: PackedByteArray) -> RID:
 	return rd.texture_create(texture_format, RDTextureView.new(), contents)
 
 
-## The water at the start, in Godot units. With erode on: water along the river's
-## course and none anywhere else. Without: the same depth of rain on every sample.
+## The water at the start, in Godot units: the ocean full, water along the river's
+## course if the example has one, and none anywhere else.
 func first_water() -> PackedByteArray:
 	var depths := PackedFloat32Array()
 	depths.resize(cols * rows)
-	if not erode:
-		depths.fill(RAIN_METRES / sample_metres * exaggeration)
-		return depths.to_byte_array()
 	# The ocean starts full.
 	for row in rows:
 		for col in mini(ocean_cols, cols):
@@ -383,8 +380,8 @@ func first_water() -> PackedByteArray:
 
 
 ## Runs on the render thread: moves the water the given number of steps, with rain
-## falling or not. With erode on, each step also cuts the ground.
-func run_rain_steps(count: int, rain_falls: bool) -> void:
+## falling or not. With cutting on, each step also cuts the ground.
+func run_rain_steps(count: int, rain_falls: bool, cutting: bool) -> void:
 	var units := exaggeration / sample_metres   # Godot units of height in a metre
 	var params := PackedByteArray()
 	params.resize(80)
@@ -399,22 +396,22 @@ func run_rain_steps(count: int, rain_falls: bool) -> void:
 	params.encode_float(28, rain if rain_falls else 0.0)
 	params.encode_s32(32, river_source.x)
 	params.encode_s32(36, river_source.y)
-	if erode:
-		# The river's water is spread over the 21 samples within 2.5 of the source.
-		params.encode_float(40, river_flow * time_step / (sample_metres * sample_metres) / 21.0 * units)
-		params.encode_float(44, erodibility)
+	# The river's water is spread over the 21 samples within 2.5 of the source.
+	params.encode_float(40, river_flow * time_step / (sample_metres * sample_metres) / 21.0 * units)
+	# With no erodibility, the water leaving over an open edge does not cut it either.
+	params.encode_float(44, erodibility if cutting else 0.0)
 	params.encode_float(48, cut_threshold)
 	params.encode_float(52, most_cut_metres * units)
-	# Water runs off the west edge of the map, and off any other edge sample down at
-	# the base level. Without erode that is every edge sample, as the base level is
-	# then above all the ground.
-	params.encode_float(56, base_level_metres * units + 0.001 if erode else 1e9)
+	# Water runs off the west edge of the map, if it is open, and off any other edge
+	# sample down at the base level.
+	params.encode_float(56, base_level_metres * units + 0.001)
 	params.encode_float(60, sample_metres / exaggeration)
 	params.encode_float(64, sample_metres)
 	params.encode_float(68, one_rock_slope)
 	params.encode_s32(72, ocean_cols)
 	params.encode_s32(76, 1 if west_edge_open else 0)
-	var passes := 3 if erode else 2
+	# The third pass is the cutting, and the walls falling back.
+	var passes := 3 if cutting else 2
 	var list := rd.compute_list_begin()
 	rd.compute_list_bind_compute_pipeline(list, rain_pipeline)
 	rd.compute_list_bind_uniform_set(list, rain_uniforms, 0)
@@ -449,7 +446,8 @@ func reset_rain() -> void:
 
 
 ## Q starts and stops the water. E puts everything back and stops, as at the start.
-## X switches the rain on and off. C switches the ground's colouring.
+## X switches the rain on and off. Z switches the cutting on and off.
+## C switches the ground's colouring.
 ## The Left and Right arrows make the simulation slower and faster.
 ## Tab hides and shows the panel of controls.
 func _unhandled_input(event: InputEvent) -> void:
@@ -461,13 +459,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		KEY_E:
 			running = false
 			raining = false
+			eroding = erode
 			RenderingServer.call_on_render_thread(reset_rain)
 			rain_step = 0
 			step_clock = 0.0
 		KEY_TAB:
 			controls_panel.visible = not controls_panel.visible
 		KEY_X:
-			raining = erode and not raining
+			raining = not raining
+		KEY_Z:
+			eroding = not eroding
 		KEY_C:
 			layer_colouring = not layer_colouring
 			terrain_material.set_shader_parameter("show_layers", layer_colouring)
@@ -483,13 +484,14 @@ func _process(delta: float) -> void:
 		var count := mini(floori(step_clock), MOST_STEPS_PER_FRAME)
 		step_clock -= floorf(step_clock)
 		if count > 0 and rain_uniforms.is_valid():
-			RenderingServer.call_on_render_thread(run_rain_steps.bind(count, raining))
+			RenderingServer.call_on_render_thread(run_rain_steps.bind(count, raining, eroding))
 			rain_step += count
 	update_clock()
 
 
-## The controls panel in the top left, and the clock panel in the bottom left showing
-## how far the simulation has run.
+## The panel of flying keys in the top left, and the simulation panel in the bottom
+## left: the time, then a row for each simulation control with its key, its name and
+## its state now.
 func add_rain_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -503,28 +505,41 @@ func add_rain_hud() -> void:
 	panel.add_theme_stylebox_override("panel", box)
 	layer.add_child(panel)
 	var column := VBoxContainer.new()
-	column.custom_minimum_size.x = 300
 	panel.add_child(column)
 	var caption := Label.new()
-	caption.text = "SIMULATED HOURS"
-	if erode:
-		caption.text = "SIMULATED DAYS" if clock_in_days else "MILLIONS OF YEARS"
-	for label in [caption, clock_time, clock_state, clock_step]:
+	caption.text = "TIME"
+	for label in [caption, clock_time]:
 		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		column.add_child(label)
 	caption.add_theme_font_size_override("font_size", 22)
 	caption.add_theme_color_override("font_color", Color(0.6, 0.85, 1.0))
 	clock_time.add_theme_font_size_override("font_size", 56)
-	clock_state.add_theme_font_size_override("font_size", 22)
-	clock_step.add_theme_font_size_override("font_size", 22)
-	clock_step.add_theme_color_override("font_color", Color(0.75, 0.75, 0.75))
+
+	# One row for each control: its key, its name, and a label for its state.
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 2)
+	column.add_child(grid)
+	for row in [["Q", "Simulation"], ["Z", "Erosion"], ["X", "Rain"], ["Left / Right", "Speed"],
+			["C", "Colours"], ["E", "Reset"]]:
+		var key := Label.new()
+		var title := Label.new()
+		var value := Label.new()
+		key.text = row[0]
+		title.text = row[1]
+		key.add_theme_color_override("font_color", Color(1.0, 0.85, 0.4))
+		for label in [key, title, value]:
+			label.add_theme_font_size_override("font_size", 18)
+			grid.add_child(label)
+		state_values[row[1]] = value
 	panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 24)
 	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	update_clock()
 
 
-## A small panel listing every key, in two groups: flying and water. Tab hides and
-## shows it.
+## A small panel listing the flying keys. Tab hides and shows it. The simulation's
+## keys are in the panel in the bottom left.
 func add_controls_panel(layer: CanvasLayer) -> void:
 	var panel := controls_panel
 	var box := StyleBoxFlat.new()
@@ -547,13 +562,6 @@ func add_controls_panel(layer: CanvasLayer) -> void:
 		["Space", "level off"],
 		["R", "back to the start"],
 		["", ""],
-		["EROSION" if erode else "WATER", ""],
-		["Q", "start / stop"],
-		["E", "reset"],
-		["X", "rain on / off"],
-		["C", "rock colours / layer colours"],
-		["Left / Right", "slower / faster"],
-		["", ""],
 		["Tab", "hide / show this panel"],
 		["Esc", "quit"],
 	]
@@ -572,39 +580,25 @@ func add_controls_panel(layer: CanvasLayer) -> void:
 		grid.add_child(action)
 
 
-## The clock: the time, whether the simulation is running and how fast, and the step
-## count. With erode on the time is in millions of years, and the last line says
-## whether it is a wet period; without, the time is the water's own, in hours.
+## Brings the simulation panel up to date: the time, and the state of each control.
+## The time is the water's own, in days, or the label in millions of years, as the
+## example says. A control that is on is bright; one that is off is grey.
 func update_clock() -> void:
-	var speed := SPEEDS[speed_index]
-	var state := "RUNNING" if running else "STOPPED"
-	if erode:
-		if clock_in_days:
-			clock_time.text = "%.1f d" % (rain_step * time_step / 86400.0)
-		else:
-			clock_time.text = "%.2f Myr" % (rain_step * years_per_step / 1e6)
-		clock_state.text = "%s   %d steps/s" % [state, speed]
-		clock_step.text = "%s   step %s" % [
-			"RAINING" if raining else "dry", format_thousands(rain_step)]
-		clock_step.add_theme_color_override("font_color",
-			Color(0.6, 0.85, 1.0) if raining else Color(0.75, 0.75, 0.75))
+	if clock_in_days:
+		clock_time.text = "%.1f d" % (rain_step * time_step / 86400.0)
 	else:
-		clock_time.text = "%.1f h" % (rain_step * time_step / 3600.0)
-		clock_state.text = "%s   %d steps/s  (%dx real time)" % [
-			state, speed, roundi(speed * time_step)]
-		clock_step.text = "step %s" % format_thousands(rain_step)
-	clock_state.add_theme_color_override("font_color",
-		Color(0.5, 1.0, 0.5) if running else Color(1.0, 0.8, 0.3))
+		clock_time.text = "%.2f Myr" % (rain_step * years_per_step / 1e6)
+	show_state("Simulation", "RUNNING" if running else "STOPPED", running)
+	show_state("Erosion", "ON" if eroding else "OFF", eroding)
+	show_state("Rain", "ON" if raining else "OFF", raining)
+	state_values["Speed"].text = "%d steps/s" % SPEEDS[speed_index]
+	state_values["Colours"].text = "layers" if layer_colouring else "rock"
 
 
-func format_thousands(n: int) -> String:
-	var digits := str(n)
-	var out := ""
-	for i in digits.length():
-		if i > 0 and (digits.length() - i) % 3 == 0:
-			out += ","
-		out += digits[i]
-	return out
+func show_state(control: String, text: String, on: bool) -> void:
+	state_values[control].text = text
+	state_values[control].add_theme_color_override("font_color",
+		Color(0.5, 1.0, 0.5) if on else Color(0.6, 0.6, 0.6))
 
 
 func height_at(col: int, row: int) -> float:
@@ -695,13 +689,12 @@ func add_camera() -> void:
 ## The minimap shows the ground heights straight from the graphics card, so it
 ## changes as the ground is cut. minimap.gdshader turns a height into a colour:
 ## low ground dark brown, high ground red, and water blue over it.
-## The lowest colour is the base level when erode is on, as the ground can sink to it.
+## The lowest colour is the base level, if that is lower than all the ground, as the
+## ground can sink to it.
 func make_minimap_material() -> ShaderMaterial:
 	var material := ShaderMaterial.new()
 	material.shader = preload("res://shaders/minimap.gdshader")
-	var floor_height := lowest
-	if erode:
-		floor_height = minf(lowest, base_level_metres / sample_metres * exaggeration)
+	var floor_height := minf(lowest, base_level_metres / sample_metres * exaggeration)
 	material.set_shader_parameter("lowest", floor_height)
 	material.set_shader_parameter("highest", highest)
 	material.set_shader_parameter("water", water_texture)
@@ -738,7 +731,7 @@ func save_screenshot() -> void:
 			var wanted := int(argument.trim_prefix("--steps="))
 			while rain_step < wanted:
 				var count := mini(200, wanted - rain_step)
-				RenderingServer.call_on_render_thread(run_rain_steps.bind(count, raining))
+				RenderingServer.call_on_render_thread(run_rain_steps.bind(count, raining, eroding))
 				rain_step += count
 				await get_tree().process_frame
 	if "--probe" in OS.get_cmdline_user_args():

@@ -56,7 +56,7 @@ that names it.
 | Up / Down arrow | Faster / slower |
 | Space | Hold to level off |
 | R | Back to the start |
-| Tab | Hide or show the list of keys |
+| Tab | Hide or show the list of flying keys |
 | Esc | Quit |
 
 The panel at the bottom shows your speed, your altitude above sea level and your compass
@@ -79,14 +79,17 @@ fill, the rivers swell, and the runoff cuts branching side canyons.
 |---|---|
 | Q | Start or stop |
 | E | Reset: the plateau again, the clock back to 0, the rain off, stopped |
+| Z | Erosion on / off. While it is off the ground does not change; the river and the rain go on. |
 | X | Rain on / off. While it is on, rain falls everywhere and nothing dries. While it is off, still water dries up at the same rate. |
 | C | Switch the ground between its rock colours and the colours of the estimated rock layers (see [layer-notes.md](layer-notes.md)) |
 | Left / Right arrow | Slower / faster, from 1 to 3,000 steps a second |
 
-The panel in the bottom left shows the time in millions of years, the speed, and whether
-it is raining. At the top speed a million years on the clock takes about 8 seconds, and
-a clear gorge takes a few minutes. The map in the lower right changes as the ground is
-cut. You fly as usual whether the simulation is running or stopped.
+The panel in the bottom left shows the time in millions of years, and a row for each
+of these keys with its state now: whether the simulation is running, whether the
+erosion and the rain are on, the speed, and which colours the ground is in. At the top
+speed a million years on the clock takes about 5 seconds, and a clear gorge takes a
+few minutes. The map in the lower right changes as the ground is cut. You fly as
+usual whether the simulation is running or stopped.
 
 **This is for looking at, not for predicting.** These parts are invented or exaggerated:
 
@@ -106,10 +109,10 @@ depth. Hard layers cut slowly and stand as cliffs; soft layers cut quickly and l
 as slopes. That is what gives the walls their steps. The rock colours follow the same
 layers.
 
-To get the real canyon with one fall of rain instead, as on the `main` branch, copy
-`examples/grand_canyon.cfg`, and in the copy load `gc_dem.bin` as `dem_file` and set
-`erode` to `false`. This has not been run on this branch since the erosion was
-reworked; use `main` for it.
+To fly over the real canyon instead, with rain that drains and cuts nothing, copy
+`examples/grand_canyon.cfg`, and in the copy load `gc_dem.bin` as `dem_file`, set
+`river_file` to `""` and `river_flow` to `0.0`, and set `erode` to `false`. It starts
+dry: press X for rain. This has not been tried.
 
 Water deeper than 0.2 m is drawn as a see-through surface; thinner water is not drawn.
 At the shore the surface stays flat and runs into the bank, so the shoreline is where
@@ -205,8 +208,9 @@ dem_file = "res://dems/grand_canyon/gc_dem_region1.bin"
 erode = false
 ```
 
-Then name your copy as `EXAMPLE` in `scripts/main.gd`. The erosion is set up for the
-full canyon only. This has not been tried since the examples were made.
+Also set `river_file` to `""` and `river_flow` to `0.0`, as the river's course is for
+the full canyon. Then name your copy as `EXAMPLE` in `scripts/main.gd`. It starts dry:
+press X for rain. This has not been tried.
 
 Each region is 500 × 500 samples: 15 km on a side and about half a million triangles.
 
@@ -218,7 +222,7 @@ Settings in an example file, such as `examples/grand_canyon.cfg`:
 |---|---|
 | Which terrain loads | `dem_file` |
 | How much the heights are stretched (1.0 is real) | `exaggeration` |
-| Whether the ground is cut | `erode` |
+| Whether the ground is cut at the start (Z switches it) | `erode` |
 | Where the river comes in, and how much water it brings | `river_source`, `river_flow` |
 | How hard it rains while the rain is on, and how fast still water dries while it is off | `rain_mm_per_step` |
 | How fast water cuts, and the weakest flow that cuts | `erodibility`, `cut_threshold` |
@@ -237,7 +241,6 @@ Constants near the top of a file:
 | The rock colours and the heights where the layers change | `shaders/terrain.gdshader` | the `layer(...)` lines |
 | How hard each rock layer is and how steep it stands | `shaders/rain.glsl` | `rock_at` |
 | The shape of a starting map | `tools/make_plateau.py`, `tools/make_noise_plateau.py`, `tools/make_mediterranean.py` | the constants at the top |
-| How deep the rain starts, with `erode` off | `scripts/main.gd` | `RAIN_METRES` |
 | How quickly the flow slows down | `scripts/main.gd` | `FRICTION` |
 | How deep water must be to show as a surface | `scripts/main.gd` | `SURFACE_METRES` |
 | The colour of the water | `shaders/water.gdshader` | `ALBEDO` |
