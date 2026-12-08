@@ -73,8 +73,8 @@ There is no gravity and nothing stops you from flying through the ground.
 The real Grand Canyon, with the erosion off. The river is already running: it starts
 from water depths saved from an earlier run, and is fed by a few source samples where
 the Colorado comes into the map, near the south-east corner. The water there is marked
-bright yellow. You start at rest off the west edge of the map, 3 km out and high up,
-looking east at the place where the river leaves. Fly around.
+bright yellow. You start at rest over the river at the west end of the canyon, about
+as high as the rims, looking east along it. Fly around.
 
 Press Q to start the simulation and X for rain. The rain gathers into streams, runs
 down the side canyons into the river, and leaves over the edges of the map. Switch the
